@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+@keyframes pulseGlow {
+  0% {
+    box-shadow: 0 0 25px rgba(59,130,246,0.6), 0 0 50px rgba(59,130,246,0.3);
+  }
+  50% {
+    box-shadow: 0 0 40px rgba(59,130,246,0.9), 0 0 70px rgba(59,130,246,0.5);
+  }
+  100% {
+    box-shadow: 0 0 25px rgba(59,130,246,0.6), 0 0 50px rgba(59,130,246,0.3);
+  }
+}
+
+body {
+  /* This is that deep, dark blue background */
+  /* We've replaced the flat color with a radial gradient for depth */
+  background-color: #0B0F19; /* Fallback color */
+  background-image: radial-gradient(circle at 50% 0%, #1a202c 0%, #0B0F19 50%, #0B0F19 100%);
+  
+  color: #E0E0E0; /* A light gray for most text */
+  font-family: 'Inter', sans-serif; /* A clean font similar to the image */
+}

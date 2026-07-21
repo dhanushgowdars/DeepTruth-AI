@@ -1,0 +1,304 @@
+# app.py
+import os
+import io
+import base64
+import time
+import numpy as np
+import librosa
+import soundfile as sf
+import matplotlib.pyplot as plt
+from flask import Flask, request, jsonify 
+from flask_cors import CORS
+
+import torch
+import torch.nn as nn
+import torchvision.models as models
+from transformers import Wav2Vec2FeatureExtractor, Wav2Vec2Model
+
+# -------------------------
+#  CONFIG / PATHS
+# -------------------------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_A_PATH = os.path.join(BASE_DIR, "models", "best_model_A.pth")
+MODEL_B_DIR = os.path.join(BASE_DIR, "models", "model_B_wav2vec_FINAL")
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+# -------------------------
+#  MODEL A (ResNet wrapper)
+# -------------------------
+class AudioResNet(nn.Module):
+    def __init__(self):
+        super(AudioResNet, self).__init__()
+        self.resnet = models.resnet18(weights=None)
+        num_ftrs = self.resnet.fc.in_features
+        self.resnet.fc = nn.Linear(num_ftrs, 2)
+
+    def forward(self, x):
+        x = x.unsqueeze(1)                 # [B, 1, H, W]
+        x = x.repeat(1, 3, 1, 1)           # [B, 3, H, W]
+        x = self.resnet(x)
+        return torch.softmax(x, dim=1)
+
+# -------------------------
+#  LOAD MODELS
+# -------------------------
+print(f"--- Using device: {DEVICE} ---")
+
+# Model A
+print("Loading Model A (AudioResNet)...")
+model_A = AudioResNet()
+model_A.load_state_dict(torch.load(MODEL_A_PATH, map_location=DEVICE))
+model_A.to(DEVICE)
+model_A.eval()
+print("Model A loaded.")
+
+# Model B (Wav2Vec)
+print("Loading Model B (Wav2Vec2)...")
+processor_B = Wav2Vec2FeatureExtractor.from_pretrained(MODEL_B_DIR)
+model_B = Wav2Vec2Model.from_pretrained(MODEL_B_DIR)
+model_B.to(DEVICE)
+model_B.eval()
+print("Model B loaded.")
+
+print("--- All models loaded successfully. Ready to serve. ---")
+
+# -------------------------
+#  FLASK APP
+# -------------------------
+app = Flask(__name__)
+CORS(app)
+
+# -------------------------
+#  UTIL: audio preprocessing + features
+# -------------------------
+def preprocess_for_A(audio_np, sr, n_mels=128, fixed_w=128, fixed_h=128):
+    # mel spectrogram
+    mel = librosa.feature.melspectrogram(y=audio_np, sr=sr, n_mels=n_mels)
+    mel_db = librosa.power_to_db(mel, ref=np.max)
+    # pad/trim width
+    if mel_db.shape[1] < fixed_w:
+        pad = fixed_w - mel_db.shape[1]
+        mel_db = np.pad(mel_db, ((0,0),(0,pad)), mode='constant')
+    else:
+        mel_db = mel_db[:, :fixed_w]
+    # normalize to 0-1
+    mn, mx = mel_db.min(), mel_db.max()
+    if mx - mn > 0:
+        mel_db = (mel_db - mn) / (mx - mn)
+    else:
+        mel_db = np.zeros_like(mel_db)
+    tensor = torch.tensor(mel_db, dtype=torch.float32).unsqueeze(0)  # [1,H,W]
+    return tensor
+
+def preprocess_for_B(audio_np, sr):
+    target_sr = processor_B.sampling_rate
+    if sr != target_sr:
+        audio_np = librosa.resample(audio_np, orig_sr=sr, target_sr=target_sr)
+    inputs = processor_B(audio_np, sampling_rate=target_sr, return_tensors="pt", padding=True)
+    return inputs.input_values.to(DEVICE)
+
+def predict_A(tensor):
+    with torch.no_grad():
+        out = model_A(tensor.to(DEVICE))
+    # index 1 is Fake probability (per your previous setup)
+    return float(out[0][1].cpu().item())
+
+def predict_B(wav_tensor):
+    with torch.no_grad():
+        outputs = model_B(wav_tensor)
+        last_hidden = outputs.last_hidden_state  # [1, T, D]
+        pooled = last_hidden.mean(dim=1)         # [1, D]
+        score = pooled.mean().cpu().item()
+        # map to 0-1 with sigmoid
+        return float(1.0 / (1.0 + np.exp(-score)))
+
+# -------------------------
+#  HELPER: analysis metrics
+# -------------------------
+def compute_basic_metrics(audio_np):
+    energy = float(np.mean(audio_np**2))
+    zcr = float(((np.abs(np.diff(np.sign(audio_np)))>0).sum()) / len(audio_np))
+    return {"energy": energy, "zcr": zcr}
+
+def compute_band_energies(audio_np, sr):
+    # compute STFT and energy in frequency bands (rough)
+    S = np.abs(librosa.stft(audio_np, n_fft=2048, hop_length=512))**2
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=2048)
+    bands = {"low": (0, 1000), "mid": (1000, 4000), "high": (4000, sr//2)}
+    out = {}
+    for k,(lo,hi) in bands.items():
+        idx = np.where((freqs>=lo)&(freqs<hi))[0]
+        if len(idx)==0:
+            out[k] = 0.0
+        else:
+            out[k] = float(S[idx,:].mean())
+    return out
+
+def detect_top_suspicious_segment(audio_np, sr):
+    # simple sliding-window anomaly detection using short-time energy and spectral centroid jumps
+    hop = 0.05  # 50ms windows overlap
+    win = 0.2   # 200ms window
+    hop_samp = int(hop*sr)
+    win_samp = int(win*sr)
+    n = len(audio_np)
+    scores = []
+    starts = []
+    for i in range(0, max(1,n-win_samp), hop_samp):
+        seg = audio_np[i:i+win_samp]
+        if len(seg)==0: break
+        # score = spectral centroid variance + energy
+        sc = librosa.feature.spectral_centroid(y=seg, sr=sr)
+        score = float(np.mean(sc)) * float(np.mean(seg**2)+1e-8)
+        scores.append(score)
+        starts.append(i/sr)
+    if len(scores)==0:
+        return {"start": 0.0, "end": min(1.0, n/sr), "score": 0.0}
+    # choose highest-scoring slot
+    idx = int(np.argmax(scores))
+    start = starts[idx]
+    end = start + win
+    return {"start": float(start), "end": float(min(end, n/sr)), "score": float(scores[idx])}
+
+def compute_pitch_jump(audio_np, sr):
+    # crude measure using librosa.pyin or local pitch difference
+    try:
+        f0, voiced_flag, _ = librosa.pyin(audio_np, fmin=50, fmax=2000, sr=sr)
+        f0 = np.nan_to_num(f0, nan=0.0)
+        jumps = np.abs(np.diff(f0))
+        # measure large jump magnitude
+        return float(np.nanmax(jumps)) if jumps.size>0 else 0.0
+    except Exception:
+        return 0.0
+
+def spectrogram_base64(audio_np, sr, dpi=100, cmap="magma"):
+    plt.figure(figsize=(4,3), dpi=dpi)
+    S = librosa.feature.melspectrogram(y=audio_np, sr=sr, n_mels=128)
+    S_db = librosa.power_to_db(S, ref=np.max)
+    librosa.display.specshow(S_db, sr=sr, x_axis='time', y_axis='mel')
+    plt.axis('off')
+    buf = io.BytesIO()
+    plt.savefig(buf, bbox_inches='tight', pad_inches=0)
+    plt.close()
+    buf.seek(0)
+    img_b64 = base64.b64encode(buf.read()).decode('utf-8')
+    return img_b64
+
+# -------------------------
+#  API: compact result (main card)
+# -------------------------
+@app.route('/api/audio/analyze', methods=['POST'])
+def analyze_audio():
+    start_time = time.time()
+    if "file" not in request.files:
+        return jsonify({"error":"no file provided"}), 400
+    file = request.files["file"]
+    try:
+        audio_np, sr = sf.read(io.BytesIO(file.read()))
+        # mono
+        if audio_np.ndim > 1:
+            audio_np = np.mean(audio_np, axis=1)
+        # basic preprocessing
+        # Model A input
+        tensorA = preprocess_for_A(audio_np, sr)
+        # Model B input
+        tensorB = preprocess_for_B(audio_np, sr)
+        # model predictions
+        predA = predict_A(tensorA)
+        predB = predict_B(tensorB)
+        # fused score: simple average (replace later with trained fusion model)
+        fused = float((predA + predB) / 2.0)
+        # basic metrics
+        basic = compute_basic_metrics(audio_np)
+        band = compute_band_energies(audio_np, sr)
+        pitch_jump = compute_pitch_jump(audio_np, sr)
+        top_seg = detect_top_suspicious_segment(audio_np, sr)
+        label = "FAKE" if fused >= 0.5 else "Real"
+        # short explainability (heuristic)
+        explain = "High-frequency energy spike and abrupt pitch change" if band["high"] > max(band["low"], band["mid"])*5 or pitch_jump>1000 else "Voice appears natural with consistent harmonics"
+
+        response = {
+            "file_name": file.filename,
+            "duration_s": float(len(audio_np)/sr),
+            "score_a": predA,
+            "score_b": predB,
+            "score_fused": fused,
+            "label": label,
+            "top_suspicious_segment": top_seg,
+            "explainability_short": explain,
+            "recommendations": ["Preserve original file for forensic analysis", "Verify source authenticity through other channels"],
+            "processing_time_s": round(time.time() - start_time, 3),
+            # a small diagnostics object under details
+            "details": {
+                "band_energy": band,
+                "pitch_jump": pitch_jump,
+                "file_info": basic
+            },
+            # provide details path (same endpoint supports details=false param)
+            "more_details_path": f"/api/analyze_audio_details?file_name={file.filename}"
+        }
+        return jsonify(response)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error":str(e)}), 500
+
+# -------------------------
+#  API: full details (returns spectrogram and full list)
+#  Note: for production you'd generate an ID and store data; here we just recompute from upload
+# -------------------------
+@app.route('/api/analyze_audio_detailed', methods=['POST'])
+def analyze_audio_detailed():
+    file = request.files.get('file') or request.files.get('audio')
+    print("Received files keys:", list(request.files.keys()))
+    if not file or file.filename == '':
+        print("No file found in request.")
+        return jsonify({"error": "No file uploaded"}), 400
+    try:
+        audio_np, sr = sf.read(io.BytesIO(file.read()))
+        if audio_np.ndim > 1: audio_np = audio_np.mean(axis=1)
+        # recompute full stuff
+        tensorA = preprocess_for_A(audio_np, sr)
+        tensorB = preprocess_for_B(audio_np, sr)
+        predA = predict_A(tensorA)
+        predB = predict_B(tensorB)
+        fused = float((predA+predB)/2.0)
+        band = compute_band_energies(audio_np, sr)
+        pitch_jump = compute_pitch_jump(audio_np, sr)
+        basic = compute_basic_metrics(audio_np)
+        # full suspicious segments: sample sliding windows and return top K
+        segs = []
+        hop = 0.05
+        win = 0.2
+        hop_samp = int(hop*sr); win_samp = int(win*sr)
+        n = len(audio_np)
+        for i in range(0, max(1,n-win_samp), hop_samp):
+            seg = audio_np[i:i+win_samp]
+            sc = librosa.feature.spectral_centroid(y=seg, sr=sr)
+            score = float(np.mean(sc)) * float(np.mean(seg**2)+1e-8)
+            segs.append({"start":i/sr, "end":min((i+win_samp)/sr, n/sr), "score":score})
+        segs_sorted = sorted(segs, key=lambda x: x["score"], reverse=True)[:10]
+        spec_b64 = spectrogram_base64(audio_np, sr)
+        return jsonify({
+            "file_name": file.filename,
+            "duration_s": len(audio_np)/sr,
+            "score_a": predA,
+            "score_b": predB,
+            "score_fused": fused,
+            "label": "FAKE" if fused>=0.5 else "Real",
+            "band_energy": band,
+            "pitch_jump": pitch_jump,
+            "file_info": basic,
+            "suspicious_segments": segs_sorted,
+            "spectrogram_base64": spec_b64
+        })
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error":str(e)}), 500
+
+# -------------------------
+#  RUN
+# -------------------------
+if __name__ == "__main__":
+    # debug True for local testing (not for production)
+    app.run(host="0.0.0.0", port=8000, debug=True)

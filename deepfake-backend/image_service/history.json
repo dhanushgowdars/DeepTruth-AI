@@ -1,0 +1,72 @@
+[
+  {
+    "timestamp": "2026-07-21T13:45:25.972443Z",
+    "file": "orig_20260721134525_d9e229fa.jpg",
+    "overlay": null,
+    "fused_prob_fake": 0.0615,
+    "manipulation_type": "Likely Real",
+    "file_size": 68463,
+    "file_size_human": "66.86 KB",
+    "format": "jpg"
+  },
+  {
+    "timestamp": "2026-07-21T13:42:10.952013Z",
+    "file": "orig_20260721134210_becdbc6a.jpg",
+    "overlay": null,
+    "fused_prob_fake": 0.0144,
+    "manipulation_type": "Likely Real",
+    "file_size": 50379,
+    "file_size_human": "49.20 KB",
+    "format": "jpeg"
+  },
+  {
+    "timestamp": "2026-07-21T13:40:39.325653Z",
+    "file": "orig_20260721134039_a715a0bd.jpg",
+    "overlay": "overlay_20260721134039_829782e1.jpg",
+    "fused_prob_fake": 0.6422,
+    "manipulation_type": "Photo Manipulation",
+    "file_size": 518295,
+    "file_size_human": "506.15 KB",
+    "format": "jpg"
+  },
+  {
+    "timestamp": "2026-07-21T13:40:20.798058Z",
+    "file": "orig_20260721134020_7ce15aba.jpg",
+    "overlay": "overlay_20260721134020_0688d690.jpg",
+    "fused_prob_fake": 0.9995,
+    "manipulation_type": "Photo Manipulation",
+    "file_size": 572538,
+    "file_size_human": "559.12 KB",
+    "format": "jpg"
+  },
+  {
+    "timestamp": "2026-04-25T06:01:02.110793Z",
+    "file": "orig_20260425060102_b3e69cb8.jpg",
+    "overlay": "overlay_20260425060102_3144d166.jpg",
+    "fused_prob_fake": 0.994,
+    "manipulation_type": "Photo Manipulation",
+    "file_size": 25563,
+    "file_size_human": "24.96 KB",
+    "format": "jpg"
+  },
+  {
+    "timestamp": "2026-04-25T06:00:39.219955Z",
+    "file": "orig_20260425060039_56b1ffb6.jpg",
+    "overlay": null,
+    "fused_prob_fake": 0.0057,
+    "manipulation_type": "Likely Real",
+    "file_size": 50386,
+    "file_size_human": "49.21 KB",
+    "format": "jpeg"
+  },
+  {
+    "timestamp": "2026-04-25T05:55:49.348084Z",
+    "file": "orig_20260425055549_257b5479.jpg",
+    "overlay": "overlay_20260425055549_ba6b0a84.jpg",
+    "fused_prob_fake": 0.9966,
+    "manipulation_type": "Photo Manipulation",
+    "file_size": 26966,
+    "file_size_human": "26.33 KB",
+    "format": "jpg"
+  }
+]

@@ -1,0 +1,107 @@
+# ==========================
+# Python
+# ==========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+
+# Virtual Environments
+venv/
+.venv/
+env/
+**/venv/
+**/.venv/
+**/env/
+
+# ==========================
+# Node.js
+# ==========================
+node_modules/
+**/node_modules/
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ==========================
+# Environment Variables
+# ==========================
+.env
+.env.*
+!.env.example
+
+# ==========================
+# IDE
+# ==========================
+.vscode/
+.idea/
+*.swp
+
+# ==========================
+# Operating System
+# ==========================
+.DS_Store
+Thumbs.db
+
+# ==========================
+# Logs
+# ==========================
+*.log
+
+# ==========================
+# Python Cache
+# ==========================
+.pytest_cache/
+.mypy_cache/
+
+# ==========================
+# Uploads
+# ==========================
+uploads/
+**/uploads/
+
+# ==========================
+# AI Models
+# ==========================
+*.pth
+*.pt
+*.h5
+*.pb
+*.bin
+*.weights
+*.onnx
+*.ckpt
+*.safetensors
+
+# TensorFlow SavedModel
+variables.data*
+variables.index
+saved_model.pb
+fingerprint.pb
+
+# ==========================
+# Datasets
+# ==========================
+*.zip
+*.csv
+
+fake_videos/
+real_videos/
+
+# ==========================
+# Media
+# ==========================
+*.mp4
+*.avi
+*.mov
+*.wav
+*.flac
+
+
+# ==========================
+# Jupyter
+# ==========================
+.ipynb_checkpoints/
