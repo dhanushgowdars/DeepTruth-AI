@@ -4,6 +4,34 @@ Limited stabilisation of the existing project. No training, no new datasets, no 
 
 Status: `[ ]` open, `[x]` done, `[-]` deferred.
 
+## Final milestone: restore recovered models
+
+The original model backup was recovered. This is the last planned maintenance milestone.
+
+Image
+- [ ] Verify real inference in the current service with the recovered Xception SavedModel
+- [ ] State the observed limits, including the missed manipulated video frames
+
+Audio
+- [ ] Load the recovered Wav2Vec2 model with its saved feature extractor
+- [ ] Verify the label order against configuration and labelled clips
+- [ ] Bound audio duration, validate uploads, fail safely
+- [ ] Return model predictions separately from signal measurements
+- [ ] Record the two missed OpenAI text-to-speech samples
+
+Video
+- [ ] Keep the unavailable state and record why recovery failed
+
+Distribution and verification
+- [ ] Frontend changes needed for image and audio results only
+- [ ] Model directory layout, install steps and SHA-256 checksums; no weights in Git
+- [ ] Mocked regression tests in CI, real-model smoke tests kept separate
+
+Out of scope: retraining, fine-tuning, new datasets, CNN fusion, video architecture or
+threshold work, redesign, paid services.
+
+## Earlier milestone: stabilisation (merged)
+
 ## Correctness
 - [x] Image: a failed inference returns an error, never a "fake" verdict
 - [x] Image: remove the unreachable "Grad-CAM" path, label the edge map for what it is
