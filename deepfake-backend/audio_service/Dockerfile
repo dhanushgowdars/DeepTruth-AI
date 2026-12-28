@@ -1,17 +1,15 @@
-# Use an official lightweight Python image
+# Audio signal analysis service
 FROM python:3.10-slim
 
-# Set working directory inside container
 WORKDIR /app
 
-# Copy all backend files into the container
-COPY . /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 
-# Install dependencies
+COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Expose the Flask port
-EXPOSE 8000
+COPY . .
 
-# Run the Flask app
-CMD ["python", "app.py"]
+EXPOSE 8001
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001"]

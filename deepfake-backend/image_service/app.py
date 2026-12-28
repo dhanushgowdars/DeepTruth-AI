@@ -45,6 +45,8 @@ SAVED_MODEL_DIR = APP_DIR / "model" / "SavedModel"
 FUSION_PATH = APP_DIR / "model" / "logistic_regression_model.joblib"
 TARGET_SIZE = (299, 299)
 THRESHOLD = 0.5
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # matches the limit shown in the UI
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 OVERLAYS_DIR = APP_DIR / "overlays"
 UPLOADS_DIR = APP_DIR / "uploads"
 HISTORY_PATH = APP_DIR / "history.json"
@@ -59,23 +61,26 @@ app = FastAPI(title="Image Deepfake Detection Backend")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "*"],
-    allow_methods=["*"], allow_headers=["*"], allow_credentials=True
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["*"], allow_headers=["*"]
 )
 
 # ======================================================
 # ---------------- Helper Functions --------------------
 # ======================================================
 
+class InferenceError(RuntimeError):
+    """The classifier did not produce a usable output, so there is no verdict."""
+
+
 def _to_probability(val) -> float:
     try:
         a = val.numpy() if hasattr(val, "numpy") else np.array(val)
         f = float(np.array(a).ravel()[0])
-    except Exception:
-        try:
-            f = float(val)
-        except Exception:
-            f = 0.0
+    except Exception as e:
+        raise InferenceError(f"Unreadable model output: {e}") from e
+    if not math.isfinite(f):
+        raise InferenceError(f"Non-finite model output: {f}")
     if 0.0 <= f <= 1.0:
         return f
     if f > 700:
@@ -158,44 +163,8 @@ def human_size(n: Optional[int]) -> Optional[str]:
 # ---------------- Heatmap Generation ------------------
 # ======================================================
 
-def generate_gradcam_overlay_if_possible(model, img_tensor, original_pil):
-    if tf is None:
-        raise RuntimeError("TensorFlow not available")
-
-    if isinstance(model, tf.keras.Model):
-        try:
-            with tf.GradientTape() as tape:
-                tape.watch(img_tensor)
-                preds = model(img_tensor, training=False)
-                if isinstance(preds, dict):
-                    val = list(preds.values())[0]
-                else:
-                    val = preds
-                # choose target
-                if val.shape[-1] == 1 or val.shape == (1,):
-                    loss = val[:, 0]
-                else:
-                    loss = val[:, 1]
-            grads = tape.gradient(loss, img_tensor)
-            if grads is None:
-                raise RuntimeError("No gradients")
-            dgrad = tf.reduce_max(tf.abs(grads), axis=-1)[0].numpy()
-            arr = (dgrad - dgrad.min()) / (dgrad.max() - dgrad.min() + 1e-8)
-            heatmap = np.uint8(255 * arr)
-            heatmap_color = cv2.applyColorMap(heatmap, cv2.COLORMAP_JET)
-            orig_w, orig_h = original_pil.size
-            heatmap_resized = cv2.resize(heatmap_color, (orig_w, orig_h))
-            original_cv = cv2.cvtColor(np.array(original_pil), cv2.COLOR_RGB2BGR)
-            overlay = cv2.addWeighted(original_cv, 0.6, heatmap_resized, 0.4, 0)
-            overlay_rgb = cv2.cvtColor(overlay, cv2.COLOR_BGR2RGB)
-            return Image.fromarray(overlay_rgb)
-        except Exception as e:
-            raise RuntimeError(f"Grad-CAM failed: {e}")
-    else:
-        raise RuntimeError("Model is not tf.keras.Model")
-
-
 def generate_forensic_heatmap(pil_img: Image.Image):
+    """Sobel + Laplacian edge magnitude. This is NOT derived from the classifier."""
     try:
         arr = np.array(pil_img.convert("RGB"))
         gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
@@ -305,35 +274,21 @@ def analyze_bytes_and_features(img_bytes: bytes, filename: Optional[str] = None,
     pil_crop = pil.crop(((w - s)//2, (h - s)//2, (w + s)//2, (h + s)//2))
     pil_resized = pil_crop.resize(TARGET_SIZE)
 
-    prob_real = 0.0
     overlay_b64, overlay_fname, original_b64, original_fname = None, None, None, None
-    img_tensor = None
 
-    # Convert + inference (if model loaded)
+    # A failure here must never turn into a probability.
     try:
-        arr = np.asarray(pil_resized).astype("float32")
-        
-        if xception_preprocess is None:
-             raise RuntimeError("xception_preprocess function is not loaded. Check TensorFlow import.")
-        
-        arr = xception_preprocess(arr)
-
-        if tf is not None:
-            img_tensor = tf.convert_to_tensor(np.expand_dims(arr, 0), dtype=tf.float32)
-            try:
-                raw_output = PREDICT_FN(img_tensor) if PREDICT_FN is not None else MODEL(img_tensor)
-                val = list(raw_output.values())[0] if isinstance(raw_output, dict) else raw_output
-                prob_real = _to_probability(val)
-            except Exception as e:
-                print("Model inference call failed:", e)
-                prob_real = 0.0
-        else:
-            prob_real = 0.0
+        if tf is None or xception_preprocess is None:
+            raise InferenceError("TensorFlow is not available")
+        arr = xception_preprocess(np.asarray(pil_resized).astype("float32"))
+        img_tensor = tf.convert_to_tensor(np.expand_dims(arr, 0), dtype=tf.float32)
+        raw_output = PREDICT_FN(img_tensor) if PREDICT_FN is not None else MODEL(img_tensor)
+        val = list(raw_output.values())[0] if isinstance(raw_output, dict) else raw_output
+        prob_real = _to_probability(val)
+    except InferenceError:
+        raise
     except Exception as e:
-        print("Inference failed:", e)
-        prob_real = 0.0 # Return 0.0 to indicate failure
-        # Re-raise the exception so it's caught by the route handler and returns a 500
-        raise e 
+        raise InferenceError(f"Model inference failed: {e}") from e
 
     prob_fake = float(max(0.0, min(1.0, 1.0 - prob_real)))
 
@@ -346,9 +301,13 @@ def analyze_bytes_and_features(img_bytes: bytes, filename: Optional[str] = None,
 
     # Fusion / calibration
     fused_prob_fake = prob_fake
+    fusion_applied = False
     if FUSION_PIPE is not None:
         try:
-            fused_prob_fake = float(FUSION_PIPE.predict_proba(feat)[0, 1])
+            fused = float(FUSION_PIPE.predict_proba(feat)[0, 1])
+            if not math.isfinite(fused):
+                raise ValueError("non-finite fusion output")
+            fused_prob_fake, fusion_applied = fused, True
         except Exception as e:
             print("Fusion failed:", e)
             fused_prob_fake = prob_fake
@@ -356,23 +315,10 @@ def analyze_bytes_and_features(img_bytes: bytes, filename: Optional[str] = None,
     fused_prob_fake = float(max(0.0, min(1.0, fused_prob_fake)))
     manipulation_type = "Photo Manipulation" if fused_prob_fake >= THRESHOLD else "Likely Real"
 
-    # --- CONDITIONAL HEATMAP GENERATION ---
-    # Only generate heatmap if the verdict is "Photo Manipulation" (FAKE)
+    # Edge map shown alongside "manipulated" verdicts. It does not explain the model.
     overlay_img = None
     if fused_prob_fake >= THRESHOLD:
-        try:
-            if img_tensor is not None and MODEL is not None:
-                try:
-                    overlay_img = generate_gradcam_overlay_if_possible(MODEL, img_tensor, pil_crop)
-                except Exception as e:
-                    # gradcam failed -> fallback
-                    print("GradCAM failed:", e)
-                    overlay_img = generate_forensic_heatmap(pil_crop)
-            else:
-                overlay_img = generate_forensic_heatmap(pil_crop)
-        except Exception as e:
-            print("Overlay generation failed:", e)
-            overlay_img = None
+        overlay_img = generate_forensic_heatmap(pil_crop)
 
     if overlay_img:
         overlay_fname, overlay_b64 = save_image_and_get_b64(overlay_img, OVERLAYS_DIR, "overlay")
@@ -406,6 +352,9 @@ def analyze_bytes_and_features(img_bytes: bytes, filename: Optional[str] = None,
         "overlay_path": overlay_fname,
         "original_path": original_fname,
         "overlay_base64": overlay_b64,
+        "overlay_type": "edge_map" if overlay_b64 else None,
+        "overlay_mime": "image/jpeg",
+        "fusion_applied": fusion_applied,
         "original_base64": original_b64,
         # file info for frontend display
         "file_size": file_size_bytes,
@@ -439,25 +388,33 @@ def analyze_bytes_and_features(img_bytes: bytes, filename: Optional[str] = None,
 # ---------------- Routes ------------------------------
 # ======================================================
 
+def api_error(status: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status, detail={"code": code, "message": message})
+
+
 @app.post("/api/image/analyze")
 async def analyze_image(file: UploadFile = File(...)):
-    if not file.content_type.startswith("image"):
-        raise HTTPException(400, "Not an image file")
-    content = await file.read()
-    if MODEL is None:
-        # allow analysis to still run if model missing? Here we prefer to fail so frontend knows.
-        raise HTTPException(500, "Model not loaded")
-    
+    if not (file.content_type or "").startswith("image/"):
+        raise api_error(400, "invalid_file", "The upload is not an image.")
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise api_error(413, "file_too_large", "Images must be 20 MB or smaller.")
     try:
-        # pass filename/content_type so result contains format & size info
+        Image.open(io.BytesIO(content)).convert("RGB")
+    except Exception:
+        raise api_error(400, "invalid_file", "The file could not be read as an image.")
+
+    if MODEL is None:
+        raise api_error(503, "model_unavailable",
+                        "The image model is not installed, so no verdict can be produced.")
+
+    try:
         res = analyze_bytes_and_features(content, filename=file.filename, content_type=file.content_type)
-        # echo original filename as well
-        res["file_name"] = file.filename
-        return JSONResponse(res)
     except Exception as e:
-        # If analyze_bytes_and_features fails (like the NameError), catch it
-        print(f"Analysis failed with an internal error: {e}")
-        raise HTTPException(500, f"Inference failed: {e}")
+        print(f"Image analysis failed: {e}")
+        raise api_error(500, "inference_failed", "Analysis failed. No verdict was produced.")
+    res["file_name"] = file.filename
+    return JSONResponse(res)
 
 
 @app.get("/api/history")
@@ -493,7 +450,7 @@ def clear_image_history():
 @app.get("/overlays/{fname}")
 def overlay_download(fname: str):
     p = OVERLAYS_DIR / fname
-    if p.exists():
+    if p.is_file():
         return FileResponse(p)
     raise HTTPException(404, "Overlay not found")
 
@@ -501,7 +458,7 @@ def overlay_download(fname: str):
 @app.get("/uploads/{fname}")
 def upload_download(fname: str):
     p = UPLOADS_DIR / fname
-    if p.exists():
+    if p.is_file():
         return FileResponse(p)
     raise HTTPException(404, "Upload not found")
 

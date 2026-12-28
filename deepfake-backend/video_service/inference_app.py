@@ -2,24 +2,23 @@
 import os
 import io
 import json
+import math
 import tempfile
 import shutil
 import time
 from pathlib import Path
-from typing import Optional
 
 import uvicorn
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-import torch
-import timm
 import numpy as np
 from PIL import Image
 import cv2
-from facenet_pytorch import MTCNN
-from torchvision import transforms
+
+# torch, timm, torchvision and facenet_pytorch are imported in load_models()
+# so the service can start, and report why, when they or the weights are missing.
 
 # ---------------- CONFIG ----------------
 BASE = Path(__file__).resolve().parent
@@ -31,6 +30,10 @@ BACKBONE_NAME = "efficientnet_b0"
 IMG_SIZE = 224
 NUM_FRAMES = 8         # must match how you trained Phase-2 (8)
 MARGIN = 10
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".avi", ".mkv", ".webm")
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # matches the limit shown in the UI
+MAX_NPY_BYTES = 5 * 1024 * 1024
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 # ----------------------------------------
 
 app = FastAPI(title="Deepfake Video Detector (temporal)")
@@ -38,7 +41,7 @@ app = FastAPI(title="Deepfake Video Detector (temporal)")
 # allow your frontend origin(s)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # change to explicit origins for prod
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -51,8 +54,6 @@ class PredictResp(BaseModel):
     time_s: float
 
 # --------- helper functions & model loading ----------
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
 # Load threshold
 if DEPLOY_THRESHOLD.exists():
     _t = json.loads(DEPLOY_THRESHOLD.read_text())
@@ -60,34 +61,58 @@ if DEPLOY_THRESHOLD.exists():
 else:
     DEPLOY_THRESH = 0.5
 
-# Load MTCNN
-mtcnn = MTCNN(image_size=IMG_SIZE, margin=MARGIN, post_process=False, device=device)
+torch = None
+device = "cpu"
+mtcnn = backbone = eff_transform = temporal = to_pil = None
 
-# Load backbone (EffNet B0) — we use it in eval and without classifier head (num_classes=0)
-backbone = timm.create_model(BACKBONE_NAME, pretrained=True, num_classes=0).to(device)
-backbone.eval()
-data_cfg = timm.data.resolve_model_data_config(backbone)
-eff_transform = timm.data.create_transform(**data_cfg, is_training=False)
 
-# Load scripted temporal model (TorchScript) if available
-temporal = None
-if SCRIPTED_TEMPORAL.exists():
+class NoFaceError(ValueError):
+    pass
+
+
+def load_models():
+    """Load every model. On any failure `temporal` stays None and /predict answers 503."""
+    global torch, device, mtcnn, backbone, eff_transform, temporal, to_pil
+    if not SCRIPTED_TEMPORAL.exists():
+        print("Temporal model not found at:", SCRIPTED_TEMPORAL)
+        return
     try:
-        temporal = torch.jit.load(str(SCRIPTED_TEMPORAL), map_location=device)
-        temporal.eval()
+        import torch as _torch
+        import timm
+        from facenet_pytorch import MTCNN
+        from torchvision import transforms
+
+        torch = _torch
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        mtcnn = MTCNN(image_size=IMG_SIZE, margin=MARGIN, post_process=False, device=device)
+        # EfficientNet-B0 with ImageNet weights as the frame feature extractor
+        # (downloaded by timm on first use).
+        backbone = timm.create_model(BACKBONE_NAME, pretrained=True, num_classes=0).to(device)
+        backbone.eval()
+        data_cfg = timm.data.resolve_model_data_config(backbone)
+        eff_transform = timm.data.create_transform(**data_cfg, is_training=False)
+        to_pil = transforms.ToPILImage()
+        scripted = torch.jit.load(str(SCRIPTED_TEMPORAL), map_location=device)
+        scripted.eval()
+        temporal = scripted
     except Exception as e:
-        print("Failed to load scripted temporal model:", e)
+        print("Video model load failed:", e)
         temporal = None
 
-if temporal is None:
-    # if no scripted model, try to load state dict 'best_model.pt' as last resort
-    fallback = DEPLOY_DIR / "best_model.pt"
-    if fallback.exists():
-        # You must implement a matching TemporalHead class if using this path.
-        # For simplicity we recommend producing temporal_model_script.pt during training and using that.
-        raise RuntimeError("No scripted temporal model found. Please use a scripted model (temporal_model_script.pt).")
-    else:
-        raise RuntimeError("No temporal model artifact found in deployment_package.")
+
+@app.on_event("startup")
+def load_models_on_startup():
+    load_models()
+
+
+def api_error(status: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status, detail={"code": code, "message": message})
+
+
+def require_model():
+    if temporal is None:
+        raise api_error(503, "model_unavailable",
+                        "The video model is not installed, so no verdict can be produced.")
 
 # Utility: extract evenly spaced frames (PIL) from video_path
 def extract_frames(video_path: str, num_frames: int = NUM_FRAMES):
@@ -124,7 +149,7 @@ def frames_to_embeddings(frames):
         face_tensors.append(t)
     # if all None -> fail
     if all(x is None for x in face_tensors):
-        raise RuntimeError("MTCNN failed to detect faces in all sampled frames")
+        raise NoFaceError("no face in any sampled frame")
 
     # replace None with last valid crop
     last = next((x for x in face_tensors if x is not None), None)
@@ -134,7 +159,7 @@ def frames_to_embeddings(frames):
     imgs = []
     for t in face_tensors:
         # t is [C,H,W] tensor in 0-255
-        pil_img = transforms.ToPILImage()(t / 255.0)
+        pil_img = to_pil(t / 255.0)
         imgs.append(eff_transform(pil_img))
     batch = torch.stack(imgs).to(device)  # [T,3,H,W]
 
@@ -153,63 +178,83 @@ def predict_from_emb_np(emb_np):
         if logits.dim() == 2 and logits.size(1) == 1:
             logits = logits.view(-1)
         prob = torch.sigmoid(logits).cpu().numpy().item()
-    return float(prob)
+    prob = float(prob)
+    if not (math.isfinite(prob) and 0.0 <= prob <= 1.0):
+        raise RuntimeError(f"invalid model output: {prob}")
+    return prob
+
+def run_video(video_path: str) -> float:
+    frames = extract_frames(video_path, NUM_FRAMES)
+    if not frames:
+        raise api_error(400, "invalid_file", "Could not extract frames from the video.")
+    return predict_from_emb_np(frames_to_embeddings(frames).numpy())
+
+def result(prob: float, start: float) -> PredictResp:
+    return PredictResp(prob_fake=prob, is_fake=bool(prob >= DEPLOY_THRESH),
+                       threshold=float(DEPLOY_THRESH), time_s=time.time() - start)
 
 # ---------- Endpoints ----------
 @app.get("/health")
 def health():
-    return {"ok": True, "device": str(device), "threshold": DEPLOY_THRESH}
+    return {"ok": True, "model_loaded": temporal is not None, "device": str(device),
+            "threshold": DEPLOY_THRESH}
 
 @app.post("/predict", response_model=PredictResp)
 async def predict_video(file: UploadFile = File(...)):
     """
-    Accepts an uploaded video file (.mp4). Returns probability and label.
+    Accepts an uploaded video file. Returns probability and label.
     """
-    if not file.filename.lower().endswith((".mp4", ".mov", ".avi", ".mkv")):
-        raise HTTPException(status_code=400, detail="Unsupported file type")
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in VIDEO_EXTENSIONS:
+        raise api_error(400, "invalid_file", "Unsupported file type.")
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise api_error(413, "file_too_large", "Videos must be 100 MB or smaller.")
+    require_model()
 
     start = time.time()
     tmpdir = tempfile.mkdtemp(prefix="infer_")
     try:
-        local_path = os.path.join(tmpdir, file.filename)
-        # save upload
+        # never build a path from the client's file name
+        local_path = os.path.join(tmpdir, "upload" + ext)
         with open(local_path, "wb") as f:
-            shutil.copyfileobj(file.file, f)
-
-        # extract frames and compute emb
-        frames = extract_frames(local_path, NUM_FRAMES)
-        if not frames:
-            raise HTTPException(status_code=400, detail="Could not extract frames from video")
-
-        emb = frames_to_embeddings(frames)   # [T, D] CPU tensor
-        emb_np = emb.numpy()
-        prob = predict_from_emb_np(emb_np)
-        is_fake = prob >= DEPLOY_THRESH
-        elapsed = time.time() - start
-        return PredictResp(prob_fake=prob, is_fake=bool(is_fake), threshold=float(DEPLOY_THRESH), time_s=elapsed)
+            f.write(content)
+        return result(run_video(local_path), start)
+    except HTTPException:
+        raise
+    except NoFaceError:
+        raise api_error(422, "no_face", "No face was found in the sampled frames, so no verdict was produced.")
+    except Exception as e:
+        print("Video inference failed:", e)
+        raise api_error(500, "inference_failed", "Analysis failed. No verdict was produced.")
     finally:
-        try:
-            shutil.rmtree(tmpdir)
-        except Exception:
-            pass
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 @app.post("/predict_npy", response_model=PredictResp)
 async def predict_npy(file: UploadFile = File(...)):
     """
     Accepts an uploaded .npy file containing shape [T, D] (embeddings).
-    This is much faster for demo: precompute embeddings on client/Kaggle and upload them.
     """
-    if not file.filename.lower().endswith(".npy"):
-        raise HTTPException(status_code=400, detail="Please upload a .npy file")
-    data = await file.read()
-    arr = np.load(io.BytesIO(data))
-    if arr.ndim != 2:
-        raise HTTPException(status_code=400, detail="Invalid .npy shape, expected [T, D]")
+    if not (file.filename or "").lower().endswith(".npy"):
+        raise api_error(400, "invalid_file", "Please upload a .npy file.")
+    data = await file.read(MAX_NPY_BYTES + 1)
+    if len(data) > MAX_NPY_BYTES:
+        raise api_error(413, "file_too_large", "The embedding file is too large.")
+    try:
+        arr = np.load(io.BytesIO(data), allow_pickle=False).astype("float32")
+        if arr.ndim != 2 or arr.size == 0 or not np.isfinite(arr).all():
+            raise ValueError("expected a finite [T, D] array")
+    except Exception:
+        raise api_error(400, "invalid_file", "Invalid .npy file, expected a [T, D] array.")
+    require_model()
+
     start = time.time()
-    prob = predict_from_emb_np(arr)
-    is_fake = prob >= DEPLOY_THRESH
-    elapsed = time.time() - start
-    return PredictResp(prob_fake=prob, is_fake=bool(is_fake), threshold=float(DEPLOY_THRESH), time_s=elapsed)
+    try:
+        prob = predict_from_emb_np(arr)
+    except Exception as e:
+        print("Embedding inference failed:", e)
+        raise api_error(500, "inference_failed", "Analysis failed. No verdict was produced.")
+    return result(prob, start)
 
 # ---------- run ----------
 if __name__ == "__main__":

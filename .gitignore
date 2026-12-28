@@ -105,3 +105,12 @@ real_videos/
 # Jupyter
 # ==========================
 .ipynb_checkpoints/
+
+# ==========================
+# Model artifacts and runtime output
+# ==========================
+*.joblib
+**/SavedModel/
+**/overlays/
+**/image_service/history.json
+**/analysis.json

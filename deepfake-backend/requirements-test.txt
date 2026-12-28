@@ -1,0 +1,14 @@
+# Enough to run the mocked service tests. No model weights or ML frameworks.
+fastapi
+uvicorn
+python-multipart
+httpx
+pytest
+numpy
+Pillow
+opencv-python-headless
+joblib
+scipy
+librosa
+soundfile
+matplotlib

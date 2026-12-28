@@ -1,9 +1,10 @@
-flask
-flask-cors
-torch
-torchvision
-transformers
+# Python 3.10+. Decoding .m4a/.aac also needs ffmpeg on the system.
+fastapi
+uvicorn
+python-multipart
+numpy
+scipy
 librosa
 soundfile
-numpy
-matplotlib 
+matplotlib
+Pillow

@@ -23,7 +23,7 @@ const Hero = ({ onStartDetection }) => {
       {/* Subheading (No change) */}
       <p className="mt-6 text-lg max-w-3xl mx-auto text-gray-300">
         Protect yourself from AI-generated deception. Upload audio, images, or videos 
-        for instant, accurate deepfake detection powered by advanced neural networks.
+        to check them with deepfake detection models and signal analysis.
       </p>
 
      {/* Call-to-Action Buttons */}
@@ -59,12 +59,12 @@ const Hero = ({ onStartDetection }) => {
       {/* Statistics Section (No change) */}
       <div className="mt-20 grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto">
         <div className="py-6 bg-gray-800/30 rounded-xl border border-gray-700/50">
-          <p className="text-4xl font-bold text-blue-400">85%+</p>
-          <p className="mt-2 text-sm text-gray-400 uppercase tracking-wider">Accuracy Rate</p>
+          <p className="text-4xl font-bold text-blue-400">8</p>
+          <p className="mt-2 text-sm text-gray-400 uppercase tracking-wider">Video Frames Sampled</p>
         </div>
         <div className="py-6 bg-gray-800/30 rounded-xl border border-gray-700/50">
-          <p className="text-4xl font-bold text-blue-400">&lt;3s</p>
-          <p className="mt-2 text-sm text-gray-400 uppercase tracking-wider">Analysis Time</p>
+          <p className="text-4xl font-bold text-blue-400">4</p>
+          <p className="mt-2 text-sm text-gray-400 uppercase tracking-wider">Forensic Image Checks</p>
         </div>
         <div className="py-6 bg-gray-800/30 rounded-xl border border-gray-700/50">
           <p className="text-4xl font-bold text-blue-400">3</p>

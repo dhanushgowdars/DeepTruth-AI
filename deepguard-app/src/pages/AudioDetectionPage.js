@@ -3,26 +3,27 @@ import React, { useState, useRef } from "react";
 import DetectionPageLayout from "../components/DetectionPageLayout";
 import AudioResultDisplay from "../components/AudioResultDisplay";
 import AudioForensicsDisplay from "../components/AudioForensicsDisplay";
+import { apiErrorMessage, networkErrorMessage } from "../utils/api";
 
 // page metadata (kept from your original)
 const audioPageData = {
   mediaType: "Audio",
   title: "Audio Deepfake Detection",
   description:
-    "Detect AI-generated or manipulated speech using a dual-model fusion pipeline. We combine spectrogram-based CNN analysis and waveform-level Wav2Vec2 embeddings, then fuse outputs with a calibrated logistic model to deliver a single, high-confidence fake probability.",
+    "Inspect a recording's spectrogram and signal measurements. No audio deepfake model is installed, so this page does not give a real/fake verdict.",
   features: [
-    { title: "Voice Cloning Detection", description: "Detects synthesized voice clones by comparing temporal voice embeddings and prosody patterns to natural speech statistics." },
-    { title: "Editing & Splice Detection", description: "Finds cut/insert edits and phase/transition discontinuities that indicate manual splice or copy-paste manipulation." },
-    { title: "Spectral Artifact Analysis", description: "Inspects Mel-spectrograms to reveal high-frequency artifacts, odd harmonic structure and synthesis fingerprints." }
+    { title: "Spectrogram", description: "A Mel-spectrogram of the recording for visual inspection." },
+    { title: "Signal Measurements", description: "Average energy, zero-crossing rate and energy per frequency band." },
+    { title: "Spectral Change", description: "Marks where the spectrum changes most. Ordinary speech and noise cause changes too." }
   ],
   uploadTitle: "Upload audio for analysis",
   uploadFormats: "MP3, WAV, M4A, OGG — up to 50 MB.",
   howItWorksTitle: "How our audio detection works",
   howItWorksPoints: [
-    { title: "Model A — CNN on Spectrograms", description: "Learns frequency-domain anomalies (harmonic breaks, unnatural spectral envelopes) using Mel-spectrogram inputs." },
-    { title: "Model B — Wav2Vec2 Temporal Model", description: "Extracts waveform-level embeddings to detect temporal inconsistencies and voice-cloning signatures." },
-    { title: "Ensemble Fusion", description: "Logistic fusion combines both model scores and is calibrated on held-out dev data to produce the final confidence." },
-    { title: "User-facing result", description: "We show a single fused confidence bar (Real / Unclear / Fake) plus a short reason string and ‘More details’." }
+    { title: "Decode", description: "The recording is converted to mono samples." },
+    { title: "Measure", description: "Spectrogram, energy, zero-crossing rate and spectral change are computed." },
+    { title: "No verdict", description: "These measurements cannot tell real speech from synthetic speech." },
+    { title: "Neural models", description: "The planned spectrogram CNN and Wav2Vec2 models are not connected in this version." }
   ]
 };
 
@@ -79,14 +80,14 @@ const AudioDetectionPage = () => {
       });
 
       if (!res.ok) {
-        const txt = await res.text().catch(() => null);
-        throw new Error(txt || `Server returned ${res.status}`);
+        throw new Error(apiErrorMessage(res.status, await res.text().catch(() => "")));
       }
 
       const json = await res.json();
 
       // Backend returns a wrapper: { file_name, saved_file, file_url, analysis: {...} }
-      const analysis = json.analysis || {};
+      const analysis = json.analysis;
+      if (!analysis) throw new Error("The server returned no analysis.");
 
       // Normalize to a flat object the rest of app expects
       const normalized = {
@@ -102,6 +103,7 @@ const AudioDetectionPage = () => {
         rms: analysis.rms ?? null,
         zcr: analysis.zcr ?? null,
         processing_time: analysis.processing_time ?? null,
+        message: analysis.message ?? null,
         file_size: json.file_size ?? selectedFile.size,
         raw: json
       };
@@ -109,7 +111,7 @@ const AudioDetectionPage = () => {
       setAnalysisResult(normalized);
     } catch (err) {
       console.error("Analyze error:", err);
-      setError(err?.message ? err.message.slice(0, 2000) : "Server error or network issue");
+      setError(networkErrorMessage(err, API_URL));
     } finally {
       setIsLoading(false);
     }
