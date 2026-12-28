@@ -1,6 +1,6 @@
 # analysis_helpers.py
-# Audio signal measurements. There is no neural network here: nothing in this
-# module can say whether a recording is real or synthetic.
+# Decoding, signal measurements and the model prediction. The two are reported
+# separately: the measurements say nothing about whether a recording is real.
 
 import io
 import time
@@ -14,6 +14,8 @@ import librosa.display
 import matplotlib.pyplot as plt
 from PIL import Image
 from scipy.signal import medfilt
+
+import model_inference
 # ---- Helpers ----
 
 def compute_band_energy(y, sr, bands=((0,300),(300,2000),(2000,8000))):
@@ -117,45 +119,86 @@ def spectrogram_to_base64(y, sr, n_mels=128, width=640, height=360):
 
 
 # ---- Entry point used by the service ----
+MAX_SECONDS = 30      # longer recordings are rejected
+MIN_SECONDS = 0.5     # shorter ones are measured but not classified
+SILENCE_PEAK = 1e-4
+
+
 class AudioLoadError(ValueError):
     """The file could not be decoded into audio samples."""
 
 
-UNAVAILABLE_MESSAGE = (
-    "No audio deepfake model is installed, so no real/fake verdict is given. "
-    "The measurements below describe the signal only."
+class AudioTooLongError(ValueError):
+    """The recording is longer than MAX_SECONDS."""
+
+
+UNAVAILABLE_MESSAGE = "The audio model is not installed, so no prediction is given."
+FAILED_MESSAGE = "The audio model failed on this recording. No prediction was produced."
+CAVEAT = (
+    "A model estimate, not proof. In an initial check it labelled both "
+    "OpenAI text-to-speech samples as real."
 )
 
 
-def predict(file_path):
-    """Return signal measurements for an audio file. All model scores are None."""
-    t0 = time.time()
+def load_audio(file_path):
+    """Mono float samples at the file's own rate, decoding at most MAX_SECONDS + 1."""
     try:
-        y, sr = librosa.load(str(file_path), sr=None, mono=True)
+        y, sr = librosa.load(str(file_path), sr=None, mono=True, duration=MAX_SECONDS + 1)
     except Exception as e:
         raise AudioLoadError(str(e)) from e
     y = np.asarray(y, dtype=np.float32)
-    if y.size == 0 or not sr:
-        raise AudioLoadError("no audio samples")
+    if y.size == 0 or not sr or not np.all(np.isfinite(y)):
+        raise AudioLoadError("no usable audio samples")
+    if y.size > MAX_SECONDS * sr:
+        raise AudioTooLongError()
+    return y, sr
 
+
+def measure_signal(y, sr):
     rms_val, zcr_val = simple_zcr_energy(y, sr)
-    segments = find_suspicious_segments(y, sr)
-
     return {
-        "model_status": "unavailable",
-        "verdict_available": False,
-        "message": UNAVAILABLE_MESSAGE,
-        "score_a": None,
-        "score_b": None,
-        "score_fused": None,
-        "fused_prob_fake": None,
         "duration": float(y.size / sr),
         "sr": int(sr),
         "spectrogram_base64": spectrogram_to_base64(y, sr),
         "band_energy": compute_band_energy(y, sr),
         "rms": rms_val,
         "zcr": zcr_val,
-        "segments": segments,
-        "top_suspicious_segment": segments[0] if segments else None,
+        "segments": find_suspicious_segments(y, sr),
+    }
+
+
+def _no_prediction(status, message):
+    return {"status": status, "verdict": None, "prob_fake": None, "message": message}
+
+
+def classify(y, sr):
+    if not model_inference.is_loaded():
+        return _no_prediction("unavailable", UNAVAILABLE_MESSAGE)
+    if y.size < MIN_SECONDS * sr:
+        return _no_prediction("not_run", f"Recordings under {MIN_SECONDS} s are not classified.")
+    if np.max(np.abs(y)) < SILENCE_PEAK:
+        return _no_prediction("not_run", "The recording is silent, so it was not classified.")
+    try:
+        rate = model_inference.SAMPLE_RATE
+        samples = y if sr == rate else librosa.resample(y, orig_sr=sr, target_sr=rate)
+        p = model_inference.prob_fake(samples)
+    except Exception as e:
+        print(f"Audio inference failed: {e}")
+        return _no_prediction("failed", FAILED_MESSAGE)
+    return {
+        "status": "ok",
+        "verdict": "fake" if p >= model_inference.THRESHOLD else "real",
+        "prob_fake": p,
+        "message": CAVEAT,
+    }
+
+
+def predict(file_path):
+    """Return {"model": ..., "signal": ...} for an audio file."""
+    t0 = time.time()
+    y, sr = load_audio(file_path)
+    return {
+        "model": classify(y, sr),
+        "signal": measure_signal(y, sr),
         "processing_time": round(time.time() - t0, 3),
     }

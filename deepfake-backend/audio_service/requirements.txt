@@ -8,3 +8,7 @@ librosa
 soundfile
 matplotlib
 Pillow
+# For the Wav2Vec2 model. The service still starts without them.
+torch
+transformers==4.57.1
+safetensors

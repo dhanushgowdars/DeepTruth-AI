@@ -1,8 +1,8 @@
 # Audio analysis backend (FastAPI)
 # Run: uvicorn app:app --port 8001
 #
-# No audio neural network is loaded by this service. It returns signal
-# measurements only, and never a real/fake verdict.
+# Returns a Wav2Vec2 real/fake prediction, when the model is installed, and
+# signal measurements. See docs/MODEL_ARTIFACTS.md for the model files.
 
 import os
 import re
@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 import analysis_helpers
+import model_inference
 
 APP_DIR = Path(__file__).parent.resolve()
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # matches the limit shown in the UI
@@ -47,6 +48,11 @@ def api_error(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status, detail={"code": code, "message": message})
 
 
+@app.on_event("startup")
+def load_model_on_startup():
+    model_inference.load_model()
+
+
 @app.post("/api/analyze_audio_detailed")
 async def analyze_audio_detailed(request: Request, file: UploadFile = File(...)):
     orig_name = sanitize_filename(file.filename or "uploaded_audio")
@@ -68,6 +74,10 @@ async def analyze_audio_detailed(request: Request, file: UploadFile = File(...))
     except analysis_helpers.AudioLoadError:
         save_path.unlink(missing_ok=True)
         raise api_error(422, "unreadable_audio", "The file could not be decoded as audio.")
+    except analysis_helpers.AudioTooLongError:
+        save_path.unlink(missing_ok=True)
+        raise api_error(422, "audio_too_long",
+                        f"Recordings must be {analysis_helpers.MAX_SECONDS} seconds or shorter.")
     except Exception as e:
         save_path.unlink(missing_ok=True)
         print(f"Audio analysis failed: {e}")
@@ -84,7 +94,9 @@ async def analyze_audio_detailed(request: Request, file: UploadFile = File(...))
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_loaded": False, "mode": "signal_analysis_only"}
+    loaded = model_inference.is_loaded()
+    return {"status": "ok", "model_loaded": loaded,
+            "mode": "model_and_signal_analysis" if loaded else "signal_analysis_only"}
 
 
 if __name__ == "__main__":
