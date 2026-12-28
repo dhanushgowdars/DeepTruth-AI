@@ -1,4 +1,4 @@
-# Model artifacts
+# Model setup
 
 Trained weights are not in this repository and are not distributed: there is no
 public download. They are kept by the maintainer in a private backup archive.
@@ -7,16 +7,15 @@ start and report the model as unavailable.
 
 Do not substitute another model: the results would not be this project's.
 
-## Status
+## Models
 
 | Service | Model | Status |
 |---|---|---|
-| Image | Xception TensorFlow SavedModel | Restored. Real inference verified |
-| Audio | Wav2Vec2 sequence classifier | Restored. Real inference verified |
-| Video | EfficientNet-B3 + BiLSTM TorchScript | **Not restored.** Unusable, see below |
+| Image | Xception TensorFlow SavedModel | Supported |
+| Audio | Wav2Vec2 sequence classifier | Supported |
+| Video | Temporal model over sampled frames | Experimental, currently unsupported |
 
-"Verified" means the model loads and behaves as described on a handful of
-samples. It is not an accuracy measurement.
+Test results and training records are in [Evaluation notes](EVALUATION.md).
 
 ## Directory layout
 
@@ -84,66 +83,20 @@ AUDIO_SMOKE_DIR=/path/to/clips pytest model_tests/test_real_audio.py -s
 `AUDIO_SMOKE_DIR` holds `real/` and `fake/` folders of `.wav` files whose origin
 you know. No recordings are included in the repository.
 
-## Image model
+## Model inputs and outputs
 
+**Image**
 - Input 299x299 RGB: centre crop, resize, Xception `preprocess_input` (-1 to 1).
 - One output, read as the probability of **real**.
 - Verified with TensorFlow 2.22.1 on Python 3.10.
-- No score-fusion file was recovered, so the network's score is used alone.
 
-Observed:
-
-| Input | Probability of fake |
-|---|---|
-| `samples/test.jpg`, a StyleGAN2 synthetic face | 0.987 |
-| One frame from each of 10 real videos | all below 0.04 |
-| One frame from each of 10 manipulated videos | all below 0.04: **all missed** |
-
-Treat it as an image classifier that does not detect the manipulations in those
-videos. It is not a general deepfake detector. The training notebook and dataset
-for this model have not been identified.
-
-## Audio model
-
+**Audio**
 - Input: mono 16 kHz, normalised by the saved feature extractor.
-- Two outputs: **index 0 is fake, index 1 is real**. `config.json` has no label
-  names; the order was established with recordings of known origin.
+- Two outputs: **index 0 is fake, index 1 is real**.
 - Verified with `transformers` 4.57.1 and PyTorch 2.14.1 on Python 3.10.
-- The service rejects recordings over 30 s and does not classify ones that are
-  silent or under 0.5 s. These limits are this service's choice; the training
-  clip length is not known.
+- The service rejects recordings over 30 s and does not classify ones that are silent
+  or under 0.5 s. These limits are this service's choice.
 
-Initial smoke test, eight clips:
-
-| Clips | Predicted correctly |
-|---|---|
-| 4 real speech | 4 of 4 |
-| 2 FlashSpeech synthetic | 2 of 2 |
-| 2 OpenAI text-to-speech | **0 of 2**, both labelled real with high scores |
-
-Eight clips say nothing reliable about accuracy, and some may resemble the
-training data. Scores are not calibrated. No CNN or fusion model is used.
-
-The `trainer_state.json` files in the repository record 99.92% evaluation
-accuracy. The dataset split and training code are not available, and the OpenAI
-result shows it should not be read as performance on new material.
-
-## Video model: recovery unsuccessful
-
-The video service reports `model_unavailable` and is meant to stay that way.
-
-- The recovered `temporal_model_script.pt` is EfficientNet-B3 + BiLSTM over whole
-  frames with two outputs. The service was written for EfficientNet-B0 face
-  embeddings and one output, so the two do not fit.
-- Run directly on the 10 real and 30 manipulated videos packaged with it, it
-  called **every video real** under each input variant tried.
-- The packaged `metrics_and_threshold.json` (AUC 0.983, threshold 0.347) could not
-  be reproduced with it.
-
-**Do not copy that file into the service folder.** The file would load, the
-service would report a model, and every prediction would then fail.
-
-## Not recovered
-
-The image training notebook, a score-fusion file, a working video model, the
-audio spectrogram CNN's preprocessing, dataset splits and evaluation code.
+**Video**
+- No compatible model is available. Do not copy the backup's video model into the
+  service folder; see [why](EVALUATION.md#video-model).
