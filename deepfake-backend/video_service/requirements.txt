@@ -1,4 +1,5 @@
-# Python 3.10 - 3.12 (facenet-pytorch pins older numpy, Pillow and torch)
+# facenet-pytorch 2.6.0 caps torch below 2.3 (Python <= 3.12); 2.5.3 has no cap.
+# Match the torch version used to export the TorchScript model if you know it.
 fastapi
 uvicorn
 python-multipart
