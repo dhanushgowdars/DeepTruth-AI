@@ -53,7 +53,7 @@ const Features = () => {
         {/* NEW: Gradient accent line */}
         <div className="mt-4 h-1 w-24 mx-auto rounded-full bg-gradient-to-r from-blue-500 to-blue-700" />
         <p className="mt-6 text-lg text-gray-300"> {/* Added mt-6 for breathing room */}
-         We provide accurate, fast, and private analysis of all digital media.
+         Explore image and speech analysis, with model predictions and signal measurements you can inspect on a backend you run.
         </p>
       </div>
 
