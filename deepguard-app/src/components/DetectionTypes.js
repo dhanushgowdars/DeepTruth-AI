@@ -36,8 +36,8 @@ const DetectionTypes = () => {
             </div>
             <h3 className="mt-6 text-2xl font-bold text-white">Audio Detection</h3>
             <p className="mt-2 text-gray-300">
-              Inspect a recording's spectrogram and signal measurements. No
-              real/fake verdict yet.
+              Check speech with a Wav2Vec2 classifier and inspect its
+              spectrogram and signal measurements.
             </p>
             <p className="mt-6 text-sm text-gray-400">
               Supported Formats:

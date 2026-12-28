@@ -43,7 +43,7 @@ export default function AudioForensicsDisplay({ details }) {
   return (
     <div className="p-6 bg-gray-900/40 rounded-lg border border-gray-700">
       <h3 className="text-lg font-semibold text-white mb-4">
-        Forensic Audio Metrics
+        Signal Measurements
       </h3>
       
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

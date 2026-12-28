@@ -84,13 +84,13 @@ const AboutPage = () => {
             </h3>
             {/* --- SIMPLER TEXT --- */}
             <p className="text-lg text-gray-300 mb-4 flex-grow">
-              Shows a spectrogram and signal measurements for a recording. No audio 
-              deepfake model is connected yet.
+              A speech classifier predicts real or synthetic, with a spectrogram 
+              and signal measurements shown separately.
             </p>
             <ul className="text-gray-400 pl-2 space-y-2 mt-auto">
               <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Draws a Mel-spectrogram</span></li>
               <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Measures energy per frequency band</span></li>
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Marks the largest spectral change</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Predicts with Wav2Vec2 when the model is installed</span></li>
             </ul>
           </div>
 

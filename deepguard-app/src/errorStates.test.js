@@ -56,26 +56,39 @@ test("image: unreachable service is explained", async () => {
   expect(await screen.findByText(/could not reach the analysis service/i)).toBeInTheDocument();
 });
 
-test("audio: no model means no verdict, but measurements stay", async () => {
-  global.fetch = jest.fn(async () => response(200, {
-    file_name: "a.wav",
-    analysis: {
-      model_status: "unavailable",
-      message: "No audio deepfake model is installed.",
-      score_fused: null,
-      fused_prob_fake: null,
-      spectrogram_base64: "AAAA",
-      top_suspicious_segment: { start: 0, end: 0.2, score: 1 },
-    },
-  }));
-  const { container } = render(<AudioDetectionPage />);
-  analyze(container, "a.wav", "audio/wav", "Analyze Audio");
-  expect(await screen.findByText(/no verdict: model unavailable/i)).toBeInTheDocument();
-  expect(screen.getByAltText("Spectrogram")).toBeInTheDocument();
+const signal = { spectrogram_base64: "AAAA", segments: [{ start: 0, end: 0.2, score: 1 }] };
+
+async function analyzeAudio(model) {
+  global.fetch = jest.fn(async () => response(200, { file_name: "a.wav", analysis: { model, signal } }));
+  const view = render(<AudioDetectionPage />);
+  analyze(view.container, "a.wav", "audio/wav", "Analyze Audio");
+  await screen.findByAltText("Spectrogram");
   expect(screen.getByText("Largest Spectral Change")).toBeInTheDocument();
-  expect(screen.queryByText(/risk|confidence|score:/i)).not.toBeInTheDocument();
-  expect(screen.queryByText(/voice appears natural/i)).not.toBeInTheDocument();
+  return view;
+}
+
+test.each([
+  ["unavailable", /no verdict: model unavailable/i],
+  ["not_run", /no verdict: not classified/i],
+  ["failed", /no verdict: inference failed/i],
+])("audio: model %s means no verdict, but measurements stay", async (status, title) => {
+  await analyzeAudio({ status, verdict: null, prob_fake: null, message: "Reason." });
+  expect(screen.getByText(title)).toBeInTheDocument();
+  expect(screen.queryByText(/model prediction:|fake probability/i)).not.toBeInTheDocument();
   noVerdictShown();
+});
+
+test("audio: a fake prediction shows the model score", async () => {
+  await analyzeAudio({ status: "ok", verdict: "fake", prob_fake: 0.9, message: "An estimate." });
+  expect(screen.getByText("Model prediction: Fake")).toBeInTheDocument();
+  expect(screen.getByText("90%")).toBeInTheDocument();
+  expect(screen.queryByText(/does not mean the recording is authentic/i)).not.toBeInTheDocument();
+});
+
+test("audio: a real prediction carries a warning", async () => {
+  await analyzeAudio({ status: "ok", verdict: "real", prob_fake: 0.02, message: "An estimate." });
+  expect(screen.getByText("Model prediction: Real")).toBeInTheDocument();
+  expect(screen.getByText(/does not mean the recording is authentic/i)).toBeInTheDocument();
 });
 
 function mockXHR(status, body) {
