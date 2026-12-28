@@ -1,9 +1,12 @@
-flask
-flask-cors
-torch
-transformers
-librosa
-scikit-learn
-joblib
+# Python 3.10 recommended
+fastapi
+uvicorn
+python-multipart
 numpy
-soundfile
+Pillow
+opencv-python-headless
+joblib
+scikit-learn
+# The version used to export the SavedModel is not recorded. If loading fails,
+# install the TensorFlow version from the original training environment.
+tensorflow>=2.12

@@ -1,0 +1,12 @@
+# Python 3.10 - 3.12 (facenet-pytorch pins older numpy, Pillow and torch)
+fastapi
+uvicorn
+python-multipart
+pydantic
+numpy
+Pillow
+opencv-python-headless
+torch
+torchvision
+timm
+facenet-pytorch
