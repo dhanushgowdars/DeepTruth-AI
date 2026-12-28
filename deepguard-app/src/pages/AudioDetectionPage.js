@@ -10,20 +10,20 @@ const audioPageData = {
   mediaType: "Audio",
   title: "Audio Deepfake Detection",
   description:
-    "Inspect a recording's spectrogram and signal measurements. No audio deepfake model is installed, so this page does not give a real/fake verdict.",
+    "A Wav2Vec2 classifier predicts whether speech is real or synthetic, when its model is installed. Signal measurements are shown separately. The prediction is an estimate, not proof.",
   features: [
+    { title: "Wav2Vec2 Prediction", description: "A real/fake estimate from a speech classifier. It missed some text-to-speech samples in initial checks." },
     { title: "Spectrogram", description: "A Mel-spectrogram of the recording for visual inspection." },
-    { title: "Signal Measurements", description: "Average energy, zero-crossing rate and energy per frequency band." },
-    { title: "Spectral Change", description: "Marks where the spectrum changes most. Ordinary speech and noise cause changes too." }
+    { title: "Signal Measurements", description: "Energy, zero-crossing rate, frequency bands and the largest spectral change. These do not affect the prediction." }
   ],
   uploadTitle: "Upload audio for analysis",
-  uploadFormats: "MP3, WAV, M4A, OGG — up to 50 MB.",
+  uploadFormats: "MP3, WAV, M4A, OGG — up to 50 MB and 30 seconds.",
   howItWorksTitle: "How our audio detection works",
   howItWorksPoints: [
-    { title: "Decode", description: "The recording is converted to mono samples." },
-    { title: "Measure", description: "Spectrogram, energy, zero-crossing rate and spectral change are computed." },
-    { title: "No verdict", description: "These measurements cannot tell real speech from synthetic speech." },
-    { title: "Neural models", description: "The planned spectrogram CNN and Wav2Vec2 models are not connected in this version." }
+    { title: "Decode", description: "The recording is converted to mono and resampled to 16 kHz for the model." },
+    { title: "Predict", description: "Wav2Vec2 estimates the probability that the speech is synthetic." },
+    { title: "Measure", description: "Spectrogram and signal values are computed separately." },
+    { title: "Limits", description: "A real prediction does not mean a recording is authentic. No accuracy figure is claimed." }
   ]
 };
 
@@ -87,23 +87,17 @@ const AudioDetectionPage = () => {
 
       // Backend returns a wrapper: { file_name, saved_file, file_url, analysis: {...} }
       const analysis = json.analysis;
-      if (!analysis) throw new Error("The server returned no analysis.");
+      if (!analysis?.model) throw new Error("The server returned no analysis.");
+      const signal = analysis.signal ?? {};
 
       // Normalize to a flat object the rest of app expects
       const normalized = {
         file_name: json.file_name || selectedFile.name,
-        file_url: json.file_url || analysis.file_url || null,
-        score_fused: analysis.score_fused ?? analysis.fused_prob_fake ?? null,
-        score_a: analysis.score_a ?? analysis.model_a_score ?? null,
-        score_b: analysis.score_b ?? analysis.model_b_score ?? null,
-        explainability_short: analysis.explainability ?? analysis.explainability_short ?? null,
-        top_suspicious_segment: analysis.top_suspicious_segment ?? (analysis.segments && analysis.segments[0]) ?? null,
-        spectrogram_base64: analysis.spectrogram_base64 ?? null,
-        band_energy: analysis.band_energy ?? null,
-        rms: analysis.rms ?? null,
-        zcr: analysis.zcr ?? null,
+        file_url: json.file_url || null,
+        model: analysis.model,
+        top_suspicious_segment: signal.segments?.[0] ?? null,
+        spectrogram_base64: signal.spectrogram_base64 ?? null,
         processing_time: analysis.processing_time ?? null,
-        message: analysis.message ?? null,
         file_size: json.file_size ?? selectedFile.size,
         raw: json
       };
@@ -191,7 +185,7 @@ const AudioDetectionPage = () => {
             <button id="toggleForensicDetailsButton" onClick={() => setShowForensicDetails((s) => !s)} className="text-sm text-blue-400 hover:underline">
               {showForensicDetails ? "Hide forensic details" : "Show forensic details..."}
             </button>
-            {showForensicDetails && <div className="mt-4"><AudioForensicsDisplay details={analysisResult?.raw?.analysis || analysisResult?.raw} /></div>}
+            {showForensicDetails && <div className="mt-4"><AudioForensicsDisplay details={analysisResult?.raw?.analysis?.signal} /></div>}
           </div>
 
          

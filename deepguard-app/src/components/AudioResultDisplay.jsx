@@ -39,13 +39,17 @@ export default function AudioResultDisplay({ result }) {
 
   if (!result) return null;
 
-  // scores
-  // Without a model score there is no verdict: never fall back to 0 ("Real").
-  const fused = result.score_fused ?? result.fused_prob_fake;
-  const hasVerdict = isProbability(fused);
-  const fusedPct = hasVerdict ? Math.round(fused * 100) : null;
-  const isFake = hasVerdict && fused >= 0.5;
-  const riskLabel = fusedPct > 80 ? "HIGH RISK" : fusedPct > 50 ? "MEDIUM RISK" : "LOW RISK";
+  // A prediction is shown only when the backend made one. Never default to "Real".
+  const model = result.model || {};
+  const hasVerdict =
+    model.status === "ok" && ["fake", "real"].includes(model.verdict) && isProbability(model.prob_fake);
+  const isFake = hasVerdict && model.verdict === "fake";
+  const fakePct = hasVerdict ? Math.round(model.prob_fake * 100) : null;
+  const noVerdictTitle =
+    {
+      not_run: "No verdict: not classified",
+      failed: "No verdict: inference failed",
+    }[model.status] || "No verdict: model unavailable";
 
   const fileUrl = result.file_url || "";
 
@@ -90,7 +94,6 @@ export default function AudioResultDisplay({ result }) {
     }
   };
 
-  const manipulationType = !hasVerdict ? "Not assessed" : isFake ? result.explainability_short || "Suspicious audio" : "Original";
   const processingTime = result.processing_time ? `${result.processing_time}s` : "N/A";
 
   // Copy/Download JSON
@@ -141,35 +144,20 @@ export default function AudioResultDisplay({ result }) {
 
             <div>
               <h2 className={`text-2xl font-semibold ${!hasVerdict ? "text-gray-200" : isFake ? "text-red-400" : "text-green-400"}`}>
-                {!hasVerdict ? "No verdict: model unavailable" : isFake ? "Deepfake Detected" : "Real"}
+                {!hasVerdict ? noVerdictTitle : isFake ? "Model prediction: Fake" : "Model prediction: Real"}
               </h2>
-              {/* HIDDEN FOR REAL: Only render this div if it's a fake */}
-              {isFake && (
-                <div className="text-lg text-white">Deepfake Confidence: {fusedPct}%</div>
+              <div className="text-sm text-gray-400 mt-1">{model.message || "This recording was not classified."}</div>
+              {hasVerdict && !isFake && (
+                <div className="text-sm text-yellow-300 mt-1">A "real" prediction does not mean the recording is authentic.</div>
               )}
-              <div className="text-sm text-gray-400 mt-1">
-                {!hasVerdict
-                  ? result.message || "This recording was not classified."
-                  : result.explainability_short || (isFake ? "Suspicious artifacts detected" : "Voice appears natural")}
-              </div>
             </div>
-          </div>
-
-          <div className="mt-4 sm:mt-0 sm:ml-4 flex items-center gap-3">
-            {hasVerdict && <span
-              className={`px-3 py-1 text-sm font-medium rounded-full ${
-                isFake ? "bg-red-900 text-red-200" : "bg-green-900 text-green-200"
-              }`}
-            >
-              {riskLabel}
-            </span>}
           </div>
         </div>
 
         <div className="mt-6 pt-4 border-t border-gray-700 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
-            <div className="text-gray-400">Manipulation Type</div>
-            <div className="text-white font-medium truncate">{manipulationType}</div>
+            <div className="text-gray-400">Model</div>
+            <div className="text-white font-medium truncate">{hasVerdict ? "Wav2Vec2" : "Not run"}</div>
           </div>
           <div>
             <div className="text-gray-400">Processing Time</div>
@@ -188,23 +176,22 @@ export default function AudioResultDisplay({ result }) {
         </div>
       </div>
 
-      {/* Confidence */}
-      {/* HIDDEN FOR REAL: Only render this entire block if it's a fake */}
-      {isFake && (
+      {/* Model score */}
+      {hasVerdict && (
         <div className="bg-gray-900/40 p-6 rounded-lg border border-gray-700">
-          <h3 className="text-lg font-semibold text-white mb-5">Detection Algorithm Scores</h3>
-          <LabeledProgressBar label="Fused Confidence" percent={fusedPct} accent="bg-indigo-500" />
+          <h3 className="text-lg font-semibold text-white mb-5">Model Score</h3>
+          <LabeledProgressBar label="Fake probability (uncalibrated)" percent={fakePct} accent="bg-indigo-500" />
         </div>
       )}
 
-      {/* Suspicious Segment - Only shown if Fake AND segment data exists */}
-      {(isFake || !hasVerdict) && result.top_suspicious_segment && (
+      {/* Signal measurement, independent of the model */}
+      {result.top_suspicious_segment && (
         <div className="bg-gray-900/40 p-6 rounded-lg border border-gray-700">
-          <h3 className="text-lg font-semibold text-white mb-3">{hasVerdict ? "Most Suspicious Segment" : "Largest Spectral Change"}</h3>
+          <h3 className="text-lg font-semibold text-white mb-1">Largest Spectral Change</h3>
+          <p className="text-xs text-gray-500 mb-3">A signal measurement. It is not part of the model prediction.</p>
           <div className="flex items-center justify-between">
             <div className="text-lg text-white">
               {result.top_suspicious_segment.start}s — {result.top_suspicious_segment.end}s
-              {hasVerdict && <span className="text-sm text-gray-400 ml-2">(Score: {(result.top_suspicious_segment.score * 100).toFixed(0)}%)</span>}
             </div>
             <button
               onClick={() => playFrom(result.top_suspicious_segment.start)}

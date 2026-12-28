@@ -107,10 +107,14 @@ export default function ImageForensicDisplay({ rawResult }) {
             <div className="text-sm text-gray-400 mt-2">
               {isFake ? "The model scored this image as manipulated" : "The model did not score this image as manipulated"}
             </div>
+            <div className="text-xs text-gray-500 mt-1">
+              A low score does not mean the image is authentic. In initial checks the model missed frames from manipulated videos.
+            </div>
           </div>
 
           {/* Confidence large on the right */}
-          <div className="text-right">
+          {/* leave room for the HIGH RISK badge in the corner */}
+          <div className={`text-right ${fusedPct >= 75 ? "mt-6" : ""}`}>
             <div className="text-sm text-gray-400">Fake probability</div>
             <div className="text-3xl font-extrabold text-white">{fusedPct}%</div>
           </div>
