@@ -38,7 +38,7 @@ export default function AudioForensicsDisplay({ details }) {
   // Extract values, providing defaults
   const rms = details.rms ?? null;
   const zcr = details.zcr ?? null;
-  const bandEnergy = details.band_energy ?? {};
+  const bandEnergy = details.band_energy ?? {};  // bands match analysis_helpers.py
 
   return (
     <div className="p-6 bg-gray-900/40 rounded-lg border border-gray-700">
@@ -56,15 +56,15 @@ export default function AudioForensicsDisplay({ details }) {
           <div className="text-sm text-gray-400">Band Energy</div>
           
           <div className="flex justify-between items-baseline">
-            <span className="text-gray-300">Low (0-400Hz):</span>
+            <span className="text-gray-300">Low (0-300Hz):</span>
             <span className="text-lg font-medium text-white">{formatEnergy(bandEnergy.low)}</span>
           </div>
           <div className="flex justify-between items-baseline">
-            <span className="text-gray-300">Mid (400-3kHz):</span>
+            <span className="text-gray-300">Mid (300Hz-2kHz):</span>
             <span className="text-lg font-medium text-white">{formatEnergy(bandEnergy.mid)}</span>
           </div>
           <div className="flex justify-between items-baseline">
-            <span className="text-gray-300">High (3kHz+):</span>
+            <span className="text-gray-300">High (2-8kHz):</span>
             <span className="text-lg font-medium text-white">{formatEnergy(bandEnergy.high)}</span>
           </div>
         </div>

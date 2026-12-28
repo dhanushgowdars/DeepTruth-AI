@@ -7,33 +7,33 @@ const featuresList = [
   {
     // --- UPDATED SIZE: size={32} and text-3xl ---
     icon: <FiCpu size={32} className="text-blue-400 text-3xl" />,
-    title: 'Integrated AI Engine',
-    description: 'Deploys a powerful, multi-layered detection core that combines advanced visual and spectral analysis for robust deepfake identification.',
+    title: 'Three Analysis Services',
+    description: 'Separate services handle images, audio and video, each with its own pipeline.',
   },
   {
     icon: <FiZap size={32} className="text-blue-400 text-3xl" />,
-    title: 'Instant Verification',
-    description: 'Our system architecture prioritizes low latency, delivering reliable verification results within seconds of file submission.',
+    title: 'Clear Failure States',
+    description: 'If a model is missing or fails, you are told. No verdict is made up.',
   },
   {
     icon: <FiShield size={32} className="text-blue-400 text-3xl" />,
-    title: 'Privacy First',
-    description: 'All media is analyzed securely and deleted immediately after processing. Zero data retention.',
+    title: 'Self-Hosted',
+    description: 'Files go to the backend you run. Image and audio uploads stay on that server until you delete them.',
   },
   {
     icon: <FiRefreshCw size={32} className="text-blue-400 text-3xl" />,
-    title: 'Continuously Improving',
-    description: 'Our models are similarly retrained to detect the latest deepfake generation techniques.',
+    title: 'Forensic Signals',
+    description: 'Blur, blockiness, edge and metadata checks for images; spectrogram and energy measures for audio.',
   },
   {
     icon: <FiFileText size={32} className="text-blue-400 text-3xl" />,
-    title: 'Universal Format Support',
-    description: 'Support for all major audio, image, and video formats with automatic conversion.',
+    title: 'Common Formats',
+    description: 'Accepts common image, audio and video formats.',
   },
   {
     icon: <FiCheckCircle size={32} className="text-blue-400 text-3xl" />,
-    title: 'Verified High Accuracy',
-    description: 'Achieves consistently validated high performance, proven reliable across various synthesis methods like FaceSwap and voice cloning.',
+    title: 'Know the Limits',
+    description: 'Scores are model estimates, not proof. Accuracy on new kinds of manipulation has not been measured.',
   },
 ];
 

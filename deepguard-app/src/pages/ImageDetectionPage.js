@@ -3,27 +3,28 @@ import React, { useState, useRef, useEffect } from "react";
 import DetectionPageLayout from "../components/DetectionPageLayout";
 import { FiUploadCloud } from "react-icons/fi";
 import ImageForensicDisplay from "../components/ImageForensicDisplay";
+import { apiErrorMessage, isProbability, networkErrorMessage } from "../utils/api";
 
 const imageData = {
   mediaType: "Image",
   title: "Image Deepfake Detection",
   description:
-    "Detect AI-generated and manipulated images using a pretrained Xception CNN combined with forensic analysis and a calibrated fusion model. The system provides a confidence score, metadata checks, and a visual heatmap to explain suspicious regions.",
+    "Classify an image with an Xception-based model and inspect forensic measurements alongside the result. A score is a model estimate, not proof.",
   features: [
     {
       title: "Xception Model",
       description:
-        "Robust CNN (Xception) pretrained on large deepfake datasets to capture texture and blending artifacts.",
+        "An Xception-based classifier estimates whether the image was manipulated.",
     },
     {
       title: "Forensic & Metadata Analysis",
       description:
-        "Blur, blockiness, and edge-inconsistency checks plus EXIF metadata inspection to support the model verdict.",
+        "Blur, blockiness and edge-inconsistency measurements plus EXIF metadata inspection.",
     },
     {
-      title: "Fusion Calibration",
+      title: "Optional Score Fusion",
       description:
-        "Logistic-regression fusion combines neural output and forensic signals for stable, calibrated probability scores.",
+        "If a logistic-regression fusion file is installed, it combines the model output with the forensic measurements.",
     },
   ],
   uploadTitle: "Upload Image for Analysis",
@@ -31,30 +32,29 @@ const imageData = {
   howItWorksTitle: "How Image Detection Works",
   howItWorksPoints: [
     {
-      title: "Convolutional Neural Networks:",
+      title: "Classification:",
       description:
-        "Xception (pretrained) extracts subtle visual features indicative of AI-generation.",
+        "The centre crop of the image is scored by the Xception-based model.",
     },
     {
-      title: "Facial Landmark & Saliency:",
+      title: "Edge map:",
       description:
-        "Heatmaps highlight regions (eyes, hairline, mouth) where manipulation is likely.",
+        "For manipulated verdicts an edge-strength map of the picture is shown. It does not show which regions the model used.",
     },
     {
       title: "Metadata Forensics:",
       description:
-        "EXIF/metadata checks flag missing or tampered camera data, common with generated images.",
+        "EXIF checks note missing metadata. Missing metadata is common in real images too.",
     },
     {
-      title: "Fusion & Calibration:",
+      title: "Forensic measurements:",
       description:
-        "Neural + forensic scores are fused to give a calibrated fake probability and reduce false positives.",
+        "Blur, blockiness and edge inconsistency are reported next to the model score.",
     },
   ],
 };
 
 const API_URL = process.env.REACT_APP_API_URL_IMAGE || "http://127.0.0.1:8010";
-const percent = (v) => Math.max(0, Math.min(100, +(Number(v || 0) * 100).toFixed(1)));
 
 const ImageDetectionPage = () => {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -147,31 +147,23 @@ const ImageDetectionPage = () => {
     try {
       const res = await fetch(`${API_URL}/api/image/analyze`, { method: "POST", body: fd });
       const contentType = res.headers.get("content-type") || "";
-      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      if (!res.ok) throw new Error(apiErrorMessage(res.status, await res.text().catch(() => "")));
       if (!contentType.includes("application/json"))
         throw new Error(`Unexpected response type: ${contentType}`);
 
       const json = await res.json();
-      const safeNum = (v) =>
-        typeof v === "number" ? v : typeof v === "string" ? parseFloat(v) || 0 : 0;
-      const prob_real = safeNum(json.neural_network_prob_real ?? json.neural_real ?? json.neural);
-      const prob_fake = json.neural_network_prob_fake ?? (prob_real ? 1.0 - prob_real : 0);
-      const fused_prob_fake = json.fused_prob_fake ?? json.overall_confidence_fake ?? prob_fake;
+      const fused_prob_fake = json.fused_prob_fake;
+      // A missing score is a failure, never a "real" result.
+      if (!isProbability(fused_prob_fake))
+        throw new Error("The server returned no score. No verdict was produced.");
 
       const normalized = {
         fused_prob_fake,
-        label:
-          json.manipulation_type ?? (fused_prob_fake >= 0.5 ? "Fake" : "Real"),
-        artifact_detection: {
-          blur_score: json.artifact_detection?.blur_score ?? json.blur_score,
-          blockiness_score:
-            json.artifact_detection?.blockiness_score ?? json.blockiness,
-          edge_inconsistency:
-            json.artifact_detection?.edge_inconsistency ?? json.edge_inconsistency,
-        },
-        metadata_flags: json.metadata_flags ?? json.meta_flags ?? [],
-        overlay_base64: json.overlay_base64 ?? json.overlay ?? null,
-        overlay_mime: json.overlay_mime ?? null,
+        manipulation_type: json.manipulation_type,
+        artifact_detection: json.artifact_detection ?? {},
+        metadata_flags: json.metadata_flags ?? [],
+        overlay_base64: json.overlay_base64 ?? null,
+        overlay_mime: json.overlay_mime ?? "image/jpeg",
         original_base64: json.original_base64 ?? null,
         raw: json,
       };
@@ -180,7 +172,7 @@ const ImageDetectionPage = () => {
       await loadRecentAnalyses(); // refresh history
     } catch (err) {
       console.error("Analyze error:", err);
-      setError(err.message || "Server error");
+      setError(networkErrorMessage(err, API_URL));
     } finally {
       setIsLoading(false);
     }
@@ -324,7 +316,7 @@ const ImageDetectionPage = () => {
               >
                 <div>
                   <p className="text-sm text-gray-200 font-medium">
-                    {r.manipulation_type || "Photo Manipulation"}
+                    {r.manipulation_type || "Unknown result"}
                   </p>
                   <p className="text-xs text-gray-400">
                     {new Date(r.timestamp).toLocaleString()}

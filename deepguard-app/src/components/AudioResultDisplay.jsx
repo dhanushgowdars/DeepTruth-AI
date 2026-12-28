@@ -1,6 +1,7 @@
 // src/components/AudioResultDisplay.jsx
 import React, { useRef, useState, useEffect } from "react";
-import { FileJson, Copy, Download, AlertTriangle, Mic, Search, Siren, Lightbulb } from "lucide-react";
+import { AlertTriangle, Mic, Search, Siren, Lightbulb } from "lucide-react";
+import { isProbability } from "../utils/api";
 
 function LabeledProgressBar({ label, percent = 0, accent = "bg-blue-500" }) {
   const pct = Math.max(0, Math.min(100, Math.round(percent)));
@@ -39,10 +40,11 @@ export default function AudioResultDisplay({ result }) {
   if (!result) return null;
 
   // scores
-  const fusedRaw = result.score_fused ?? result.fused_prob_fake ?? 0;
-  const fused = fusedRaw > 1 ? fusedRaw / 100.0 : fusedRaw;
-  const fusedPct = Math.round((fused ?? 0) * 100);
-  const isFake = fused >= 0.5;
+  // Without a model score there is no verdict: never fall back to 0 ("Real").
+  const fused = result.score_fused ?? result.fused_prob_fake;
+  const hasVerdict = isProbability(fused);
+  const fusedPct = hasVerdict ? Math.round(fused * 100) : null;
+  const isFake = hasVerdict && fused >= 0.5;
   const riskLabel = fusedPct > 80 ? "HIGH RISK" : fusedPct > 50 ? "MEDIUM RISK" : "LOW RISK";
 
   const fileUrl = result.file_url || "";
@@ -88,7 +90,7 @@ export default function AudioResultDisplay({ result }) {
     }
   };
 
-  const manipulationType = isFake ? result.explainability_short || "Suspicious audio" : "Original";
+  const manipulationType = !hasVerdict ? "Not assessed" : isFake ? result.explainability_short || "Suspicious audio" : "Original";
   const processingTime = result.processing_time ? `${result.processing_time}s` : "N/A";
 
   // Copy/Download JSON
@@ -131,34 +133,36 @@ export default function AudioResultDisplay({ result }) {
           <div className="flex items-center gap-4">
             <div
               className={`flex-shrink-0 w-12 h-12 rounded-full flex items-center justify-center ${
-                isFake ? "bg-red-500/20 text-red-400" : "bg-green-500/20 text-green-400"
+                !hasVerdict ? "bg-gray-700/40 text-gray-300" : isFake ? "bg-red-500/20 text-red-400" : "bg-green-500/20 text-green-400"
               }`}
             >
               {isFake ? <AlertTriangle className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
             </div>
 
             <div>
-              <h2 className={`text-2xl font-semibold ${isFake ? "text-red-400" : "text-green-400"}`}>
-                {isFake ? "Deepfake Detected" : "Real"}
+              <h2 className={`text-2xl font-semibold ${!hasVerdict ? "text-gray-200" : isFake ? "text-red-400" : "text-green-400"}`}>
+                {!hasVerdict ? "No verdict: model unavailable" : isFake ? "Deepfake Detected" : "Real"}
               </h2>
               {/* HIDDEN FOR REAL: Only render this div if it's a fake */}
               {isFake && (
                 <div className="text-lg text-white">Deepfake Confidence: {fusedPct}%</div>
               )}
               <div className="text-sm text-gray-400 mt-1">
-                {result.explainability_short || (isFake ? "Suspicious artifacts detected" : "Voice appears natural")}
+                {!hasVerdict
+                  ? result.message || "This recording was not classified."
+                  : result.explainability_short || (isFake ? "Suspicious artifacts detected" : "Voice appears natural")}
               </div>
             </div>
           </div>
 
           <div className="mt-4 sm:mt-0 sm:ml-4 flex items-center gap-3">
-            <span
+            {hasVerdict && <span
               className={`px-3 py-1 text-sm font-medium rounded-full ${
                 isFake ? "bg-red-900 text-red-200" : "bg-green-900 text-green-200"
               }`}
             >
               {riskLabel}
-            </span>
+            </span>}
           </div>
         </div>
 
@@ -189,18 +193,18 @@ export default function AudioResultDisplay({ result }) {
       {isFake && (
         <div className="bg-gray-900/40 p-6 rounded-lg border border-gray-700">
           <h3 className="text-lg font-semibold text-white mb-5">Detection Algorithm Scores</h3>
-          <LabeledProgressBar label="Fused Confidence" percent={(fused ?? 0) * 100} accent="bg-indigo-500" />
+          <LabeledProgressBar label="Fused Confidence" percent={fusedPct} accent="bg-indigo-500" />
         </div>
       )}
 
       {/* Suspicious Segment - Only shown if Fake AND segment data exists */}
-      {isFake && result.top_suspicious_segment && (
+      {(isFake || !hasVerdict) && result.top_suspicious_segment && (
         <div className="bg-gray-900/40 p-6 rounded-lg border border-gray-700">
-          <h3 className="text-lg font-semibold text-white mb-3">Most Suspicious Segment</h3>
+          <h3 className="text-lg font-semibold text-white mb-3">{hasVerdict ? "Most Suspicious Segment" : "Largest Spectral Change"}</h3>
           <div className="flex items-center justify-between">
             <div className="text-lg text-white">
               {result.top_suspicious_segment.start}s — {result.top_suspicious_segment.end}s
-              <span className="text-sm text-gray-400 ml-2">(Score: {(result.top_suspicious_segment.score * 100).toFixed(0)}%)</span>
+              {hasVerdict && <span className="text-sm text-gray-400 ml-2">(Score: {(result.top_suspicious_segment.score * 100).toFixed(0)}%)</span>}
             </div>
             <button
               onClick={() => playFrom(result.top_suspicious_segment.start)}
@@ -237,7 +241,7 @@ export default function AudioResultDisplay({ result }) {
           </div>
 
           <div className="text-center text-gray-400 text-xs mt-1">X-axis → Time | Y-axis → Frequency | Color → Energy</div>
-          <div className="text-center italic text-gray-500 text-xs mt-1">Used to visually inspect unnatural high-frequency artifacts or missing harmonics.</div>
+          <div className="text-center italic text-gray-500 text-xs mt-1">For visual inspection only.</div>
         </div>
       )}
 

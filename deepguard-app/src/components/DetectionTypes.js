@@ -36,8 +36,8 @@ const DetectionTypes = () => {
             </div>
             <h3 className="mt-6 text-2xl font-bold text-white">Audio Detection</h3>
             <p className="mt-2 text-gray-300">
-              Detect AI-generated voices and manipulated audio recordings with
-              our specialized audio analyzer.
+              Inspect a recording's spectrogram and signal measurements. No
+              real/fake verdict yet.
             </p>
             <p className="mt-6 text-sm text-gray-400">
               Supported Formats:
@@ -66,8 +66,8 @@ const DetectionTypes = () => {
             </div>
             <h3 className="mt-6 text-2xl font-bold text-white">Image Detection</h3>
             <p className="mt-2 text-gray-300">
-              Identify AI-generated images and face-swaps using state-of-the-art
-              computer vision models.
+              Score an image for manipulation and review forensic
+              measurements.
             </p>
             <p className="mt-6 text-sm text-gray-400">
               Supported Formats:
@@ -96,8 +96,8 @@ const DetectionTypes = () => {
             </div>
             <h3 className="mt-6 text-2xl font-bold text-white">Video Detection</h3>
             <p className="mt-2 text-gray-300">
-              Analyze videos for deepfake manipulation, facial reenactment,
-              and synthetic content generation.
+              Score faces sampled across a video for signs of
+              manipulation.
             </p>
             <p className="mt-6 text-sm text-gray-400">
               Supported Formats:

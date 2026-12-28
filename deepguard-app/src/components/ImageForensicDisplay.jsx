@@ -66,8 +66,8 @@ export default function ImageForensicDisplay({ rawResult }) {
     ? `${rawResult.processing_time_seconds}s`
     : (rawResult?.processing_time ?? "N/A");
 
-  // Verdict: treat >50% as fake, <=50% as real (per your requirement)
-  const isFake = fused > 0.5;
+  // Same threshold as the image service
+  const isFake = fused >= 0.5;
 
   return (
     <div className="w-full space-y-8">
@@ -100,18 +100,18 @@ export default function ImageForensicDisplay({ rawResult }) {
               {isFake ? (
                 <>Deepfake Confidence: <span className="font-semibold">{fusedPct}%</span></>
               ) : (
-                <>Confidence: <span className="font-semibold">{fusedPct}%</span></>
+                <>Fake probability: <span className="font-semibold">{fusedPct}%</span></>
               )}
             </div>
 
             <div className="text-sm text-gray-400 mt-2">
-              {isFake ? "Suspicious artifacts detected" : "No strong evidence of manipulation"}
+              {isFake ? "The model scored this image as manipulated" : "The model did not score this image as manipulated"}
             </div>
           </div>
 
           {/* Confidence large on the right */}
           <div className="text-right">
-            <div className="text-sm text-gray-400">Confidence</div>
+            <div className="text-sm text-gray-400">Fake probability</div>
             <div className="text-3xl font-extrabold text-white">{fusedPct}%</div>
           </div>
         </div>
@@ -170,12 +170,12 @@ export default function ImageForensicDisplay({ rawResult }) {
 
           {/* Standalone Heatmap */}
           <div className="flex-1">
-            <div className="text-sm text-gray-300 mb-2">Standalone Heatmap</div>
+            <div className="text-sm text-gray-300 mb-2">Edge Map</div>
             <div className="w-full rounded-md border border-gray-800 overflow-hidden flex items-center justify-center" style={{ minHeight: 360 }}>
               {displayOverlay ? (
-                <img src={displayOverlay} alt="heatmap" className="w-full h-full object-cover" />
+                <img src={displayOverlay} alt="edge map" className="w-full h-full object-cover" />
               ) : (
-                <div className="w-full h-full bg-gray-900 flex items-center justify-center text-gray-500">No heatmap</div>
+                <div className="w-full h-full bg-gray-900 flex items-center justify-center text-gray-500">No edge map</div>
               )}
             </div>
           </div>
@@ -202,16 +202,18 @@ export default function ImageForensicDisplay({ rawResult }) {
             </button>
             {displayOverlay && (
               <button
-                onClick={() => downloadBase64(overlay_base64, overlay_mime, "heatmap.png")}
+                onClick={() => downloadBase64(overlay_base64, overlay_mime, "edge-map.jpg")}
                 className="px-3 py-1 rounded bg-gray-900 border border-gray-700 text-sm text-gray-200"
-                title="Download heatmap"
+                title="Download edge map"
               >
                 <HiDownload />
               </button>
             )}
           </div>
 
-          
+          <div className="text-xs text-gray-500">
+            The edge map shows edge strength in the picture. It is not a model explanation.
+          </div>
         </div>
       </div>
 
@@ -283,7 +285,7 @@ export default function ImageForensicDisplay({ rawResult }) {
           </li>
           <li className="flex items-start gap-3">
             <div className="mt-0.5 text-green-300">💡</div>
-            <div>Learn common artifact cues (blending edges, inconsistent lighting, repeated textures) — they help interpret heatmaps.</div>
+            <div>Learn common artifact cues (blending edges, inconsistent lighting, repeated textures) — they help when checking an image by eye.</div>
           </li>
         </ul>
       </div>

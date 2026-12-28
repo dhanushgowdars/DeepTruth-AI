@@ -62,10 +62,9 @@ const AboutPage = () => {
         </h2>
         {/* --- SIMPLER TEXT --- */}
         <p className="text-lg text-gray-300">
-          Our platform utilizes a multi-model ensemble approach. Rather than a single AI, 
-          we deploy a suite of specialized neural networks that analyze media in parallel, 
-          correlating findings to detect subtle artifacts, generative patterns, 
-          and inconsistencies invisible to human observers.
+          Each media type has its own pipeline. Images and video are scored by trained
+          neural networks when their model files are installed. Audio currently gets
+          signal measurements only, with no real/fake verdict.
         </p>
       </section>
 
@@ -85,13 +84,13 @@ const AboutPage = () => {
             </h3>
             {/* --- SIMPLER TEXT --- */}
             <p className="text-lg text-gray-300 mb-4 flex-grow">
-              Our audio AI listens for unnatural voice patterns, frequency gaps, and 
-              background noise that AI voice cloners create.
+              Shows a spectrogram and signal measurements for a recording. No audio 
+              deepfake model is connected yet.
             </p>
             <ul className="text-gray-400 pl-2 space-y-2 mt-auto">
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Analyzes voice tones and patterns</span></li>
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Detects synthetic speech (voice clones)</span></li>
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Finds hidden audio splicing</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Draws a Mel-spectrogram</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Measures energy per frequency band</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Marks the largest spectral change</span></li>
             </ul>
           </div>
 
@@ -103,13 +102,13 @@ const AboutPage = () => {
             </h3>
             {/* --- SIMPLER TEXT --- */}
             <p className="text-lg text-gray-300 mb-4 flex-grow">
-              Our image AI scans for pixel-level mistakes, odd lighting, and facial 
-              feature inconsistencies that are common in AI-generated images.
+              An Xception-based classifier scores the image, with forensic 
+              measurements reported alongside.
             </p>
             <ul className="text-gray-400 pl-2 space-y-2 mt-auto">
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Spots unnatural lighting and shadows</span></li>
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Detects mismatched facial features</span></li>
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Finds 'GAN' pixel patterns</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Scores the image with a neural network</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Measures blur, blockiness and edges</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Checks EXIF metadata</span></li>
             </ul>
           </div>
 
@@ -121,13 +120,13 @@ const AboutPage = () => {
             </h3>
             {/* --- SIMPLER TEXT --- */}
             <p className="text-lg text-gray-300 mb-4 flex-grow">
-              Our video AI watches for unnatural movements, weird eye blinks, and 
-              inconsistencies between frames that give away a video deepfake.
+              A temporal model scores face crops from frames sampled across 
+              the video. The audio track is not analysed.
             </p>
             <ul className="text-gray-400 pl-2 space-y-2 mt-auto">
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Checks for unnatural facial motion</span></li>
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Analyzes eye blinking patterns</span></li>
-              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Catches 'frame-to-frame' errors</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Crops faces from 8 frames</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Embeds each face with EfficientNet-B0</span></li>
+              <li className="flex items-start"><span className="text-blue-400 mr-2 mt-1">•</span><span>Scores the frame sequence</span></li>
             </ul>
           </div>
 
