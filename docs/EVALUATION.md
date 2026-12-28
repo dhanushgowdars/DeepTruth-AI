@@ -79,7 +79,6 @@ would report a model, and every prediction would then fail.
 - Upload size is checked after the request has been received; use a proxy limit if exposed.
 - The frontend is built with Create React App, which is no longer maintained.
 - The home page's upload dialog and "How It Works" button are placeholders.
-- Some general marketing text in the interface has not been verified by measurement.
 
 ## Earlier defects and their fixes
 
