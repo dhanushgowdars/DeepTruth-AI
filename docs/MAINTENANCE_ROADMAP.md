@@ -2,30 +2,31 @@
 
 Limited stabilisation of the existing project. No training, no new datasets, no new models, no redesign.
 
-Status: `[ ]` open, `[x]` done, `[-]` deferred.
+Status: `[ ]` open, `[x]` done, `[-]` deferred. The project is complete after the final
+milestone; no further work is planned.
 
 ## Final milestone: restore recovered models
 
 The original model backup was recovered. This is the last planned maintenance milestone.
 
 Image
-- [ ] Verify real inference in the current service with the recovered Xception SavedModel
-- [ ] State the observed limits, including the missed manipulated video frames
+- [x] Verify real inference in the current service with the recovered Xception SavedModel
+- [x] State the observed limits, including the missed manipulated video frames
 
 Audio
-- [ ] Load the recovered Wav2Vec2 model with its saved feature extractor
-- [ ] Verify the label order against configuration and labelled clips
-- [ ] Bound audio duration, validate uploads, fail safely
-- [ ] Return model predictions separately from signal measurements
-- [ ] Record the two missed OpenAI text-to-speech samples
+- [x] Load the recovered Wav2Vec2 model with its saved feature extractor
+- [x] Verify the label order against configuration and labelled clips
+- [x] Bound audio duration, validate uploads, fail safely
+- [x] Return model predictions separately from signal measurements
+- [x] Record the two missed OpenAI text-to-speech samples
 
 Video
-- [ ] Keep the unavailable state and record why recovery failed
+- [x] Keep the unavailable state and record why recovery failed
 
 Distribution and verification
-- [ ] Frontend changes needed for image and audio results only
-- [ ] Model directory layout, install steps and SHA-256 checksums; no weights in Git
-- [ ] Mocked regression tests in CI, real-model smoke tests kept separate
+- [x] Frontend changes needed for image and audio results only
+- [x] Model directory layout, install steps and SHA-256 checksums; no weights in Git
+- [x] Mocked regression tests in CI, real-model smoke tests kept separate
 
 Out of scope: retraining, fine-tuning, new datasets, CNN fusion, video architecture or
 threshold work, redesign, paid services.
@@ -52,8 +53,9 @@ threshold work, redesign, paid services.
 - [x] Frontend error-state tests and build
 - [x] CI that needs no weights
 
-## Deferred (needs research, weights or training code)
-- [-] Audio neural inference (Model A architecture, Wav2Vec2 label mapping)
+## Deferred
+- [-] Video detection: the recovered model is unusable and no retraining is planned
+- [-] Audio spectrogram CNN and fusion
 - [-] Confirming image preprocessing against training
 - [-] Re-evaluating any model or publishing metrics
 - [-] Authentication, upload retention, streaming upload limits
@@ -66,5 +68,6 @@ threshold work, redesign, paid services.
   responses leaving the page stuck; client file name used in a server path.
 - Removed files (including `routes/image_routes.py` and a sample `analysis.json`)
   remain in history at commit `5ec5047`.
-- Verified with test doubles and with the services running without weights. No trained
-  model has been loaded or checked.
+- The stabilisation milestone was verified with test doubles and without weights. The
+  final milestone added real-model smoke tests for image and audio; see
+  [MODEL_ARTIFACTS.md](MODEL_ARTIFACTS.md). Neither is an accuracy evaluation.

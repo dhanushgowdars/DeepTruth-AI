@@ -19,16 +19,19 @@
 
 ## 📌 What works today
 
-**The trained model files are not in this repository.** Without them no service
-produces a real/fake verdict; each one says so instead.
+**The trained model files are not in this repository** and have no public download.
+Without them no service produces a real/fake verdict; each one says so instead.
 
-| Media | With your model files | Without them |
+| Media | With the model files | Without them |
 |---|---|---|
-| Image | Xception-based classifier, forensic measurements, edge map | "Model unavailable" |
-| Video | Temporal model over face crops from 8 frames | "Model unavailable" |
-| Audio | **No verdict in either case.** No audio network is connected | Spectrogram, band energy, RMS, zero-crossing rate, spectral change |
+| Image | Xception classifier score, forensic measurements, edge map | "Model unavailable" |
+| Audio | Wav2Vec2 real/fake prediction, plus signal measurements shown separately | Signal measurements, no verdict |
+| Video | **No working model was recovered** | "Model unavailable" |
 
-See [docs/MODEL_ARTIFACTS.md](docs/MODEL_ARTIFACTS.md) for where the files go.
+The restored image and audio models have only been smoke-tested. The image model
+missed frames from manipulated videos, and the audio model labelled two OpenAI
+text-to-speech clips as real. Details, install steps and checksums are in
+[docs/MODEL_ARTIFACTS.md](docs/MODEL_ARTIFACTS.md).
 
 > **Project Origin**
 >
@@ -45,7 +48,7 @@ flowchart LR
     FE -->|":8000"| VID["Video service"]
     IMG --> IM["Xception SavedModel<br/>+ forensic checks"]
     VID --> VM["MTCNN, EfficientNet-B0,<br/>TorchScript temporal model"]
-    AUD --> AM["Signal measurements<br/>(librosa)"]
+    AUD --> AM["Wav2Vec2 classifier<br/>+ signal measurements"]
 ```
 
 **Image.** The centre crop is scored by the classifier. Blur, JPEG blockiness, edge
@@ -53,13 +56,14 @@ inconsistency and EXIF flags are reported, and combined with the score only if a
 file is installed. For manipulated verdicts an edge-strength map is shown. It is not
 Grad-CAM and does not show what the model looked at.
 
-**Video.** Eight evenly spaced frames, a face crop from each (MTCNN), EfficientNet-B0
-embeddings, then a temporal model that returns one probability, compared against the
-threshold in `deploy_threshold.json`. There is no audio or lip-sync analysis.
+**Video.** The code samples eight frames, crops faces (MTCNN), embeds them with
+EfficientNet-B0 and expects a temporal model returning one probability. No model that
+fits it was recovered, so the service reports itself unavailable.
 
-**Audio.** Measurements only. A spectrogram CNN and a Wav2Vec2 classifier were part of
-the plan; Wav2Vec2 configuration and training logs are included, but neither model's
-weights or inference code is.
+**Audio.** The recording is resampled to 16 kHz and classified by Wav2Vec2 (up to
+30 seconds). Spectrogram, band energy, RMS, zero-crossing rate and spectral change are
+reported separately and do not affect the prediction. The planned spectrogram CNN and
+fusion step are not included.
 
 ---
 
@@ -125,14 +129,19 @@ cd deepfake-backend && pip install -r requirements-test.txt && pytest
 cd deepguard-app && CI=true npm test -- --watchAll=false
 ```
 
-The neural networks are replaced by test doubles. The tests check failure handling and
-the audio signal code; **they do not verify any trained model**.
+In these tests, which CI runs, the neural networks are replaced by test doubles: **they do
+not verify any trained model**. Smoke tests with the real models are in
+`deepfake-backend/model_tests/` and are described in
+[docs/MODEL_ARTIFACTS.md](docs/MODEL_ARTIFACTS.md).
 
 ---
 
 ## ⚠️ Known limitations
 
 - No measured accuracy is claimed. Training code, datasets and splits are not included.
+- The image model missed manipulated video frames; the audio model missed OpenAI
+  text-to-speech clips. A "real" result does not mean a file is authentic.
+- Video detection does not work: no usable model was recovered.
 - Image preprocessing has not been checked against training.
 - No authentication. Image and audio uploads are stored on the server and served by
   their generated names until deleted by hand. Run it locally, not on the public internet.
@@ -185,5 +194,5 @@ Built as an academic and portfolio project exploring practical applications of A
 If you found this project useful, consider giving it a star on GitHub — it helps and is genuinely appreciated.
 
 <p align="center">
-  <b>DeepTruth AI</b> — Image and video deepfake detection, with audio signal analysis.
+  <b>DeepTruth AI</b> — Image and audio deepfake checks, with their limits stated.
 </p>
